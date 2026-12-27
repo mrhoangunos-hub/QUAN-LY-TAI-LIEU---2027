@@ -498,7 +498,7 @@ const Engine = (() => {
     return sizes.map(s => m[norm(s)] || norm(s));
   }
   async function computeFabric(f, pieces, sizes, colors, progress) {
-    const mine = pieces.filter(p => norm(p.fabric) === norm(f.name) && p.qty > 0);
+    const mine = pieces.filter(p => String(p.fabric).split(/[,+;]/).some(x => norm(x) === norm(f.name)) && p.qty > 0);
     if (!mine.length) return { fabric: f, error: 'Chưa gán chi tiết nào cho loại vải này.' };
     const usable = f.width - 2 * f.edge, sx = 1 / (1 - f.shrinkL / 100), sy = 1 / (1 - f.shrinkW / 100);
     if (!(usable > 0)) return { fabric: f, error: 'Khổ vải chưa hợp lệ.' };
@@ -548,8 +548,10 @@ const Engine = (() => {
       return cache.get(k);
     };
     // thử nhiều phương án tác nghiệp, chọn phương án tốn ít vải nhất
-    const tried = new Set(), options = [];
-    const sizesTry = [...new Set([maxPer, maxPer - 1, maxPer - 2, Math.ceil(maxPer * .66)])].filter(x => x >= 1);
+    let tried, options, top = maxPer;
+    for (;;) {
+    tried = new Set(); options = [];
+    const sizesTry = [...new Set([top, top - 1, top - 2, Math.ceil(top * .66)])].filter(x => x >= 1);
     for (const mp of sizesTry) for (const alpha of [0.3, 1.2]) {
       const plan = planCut(qty, mp, f.maxPlies, alpha);
       const sig = plan.map(m => m.ratio.join('') + ':' + m.plies.join(',')).sort().join(';');
@@ -569,9 +571,12 @@ const Engine = (() => {
       if (bad) return { fabric: f, error: bad };
       const nTables = sum(rows.map(r => r.tables));
       // chi phí quy đổi: thêm 1 sơ đồ ~ 3 m, thêm 1 bàn ~ 1 m
-      options.push({ rows, fabricM, cost: fabricM + rows.length * 3 + nTables });
+      options.push({ rows, fabricM, cost: fabricM + rows.length * 3 + nTables, fits: rows.every(r => r.len <= f.maxLen + 0.001) });
     }
-    const best = options.sort((a, b) => a.cost - b.cost)[0];
+    if (options.some(o => o.fits) || top <= 1) break;
+    top = Math.max(1, Math.floor(top * 0.75));
+    }
+    const best = options.sort((a, b) => b.fits - a.fits || a.cost - b.cost)[0];
     best.rows.sort((a, b) => b.total - a.total);
     const colorM = rowNames.map((_, c) => sum(best.rows.map(r => r.plies[c] * (r.len + f.endLoss / 100) * (1 + f.waste / 100))));
     const colorQty = qty.map((r, c) => sum(r));
@@ -626,9 +631,12 @@ const DB = {
 
 let styles = [], cur = null, tab = 'files';
 const filt = { year: '', month: '', customer: '', q: '' };
-const FAB_TYPES = ['CHÍNH', 'PHỐI', 'LÓT', 'MEX', 'BÔNG', 'DỰNG', 'KẸP TẦNG'];
+const FAB_TYPES = ['1', '2', '3', 'VL', 'VP', 'M', 'B', 'DỰNG', 'KẸP TẦNG'];
+const fabCode = v => { const t = String(v ?? '').trim().toUpperCase(); let m = /^(?:VẢI )?(?:CHÍNH|VC) ?(\d*)$/.exec(t); if (m) return m[1] || '1';
+  m = /^(?:VẢI )?(LÓT|PHỐI|MEX|BÔNG|VL|VP) ?(\d*)$/.exec(t); return m ? ({ 'LÓT': 'VL', 'PHỐI': 'VP', MEX: 'M', 'BÔNG': 'B' }[m[1]] || m[1]) + m[2] : t; };
+const fabTitle = c => { const m = /^(\d+|VL|VP|M|B)(\d*)$/.exec(c); if (!m) return c; return /^\d/.test(m[1]) ? `${c} · Vải chính` : `${c} · ${{ VL: 'Vải lót', VP: 'Vải phối', M: 'Mex', B: 'Bông' }[m[1]]}`; };
 const newFabric = name => {
-  const aux = /MEX|BÔNG|DỰNG|KẸP/.test(Engine.norm(name));
+  const aux = /^(M|B)\d*$|MEX|BÔNG|DỰNG|KẸP/.test(Engine.norm(name));
   return { name, width: 150, edge: 1, shrinkL: 0, shrinkW: 0, gap: 0.2, endLoss: 3, waste: 1, extra: 0,
     maxLen: aux ? 6 : 8, maxPlies: aux ? 120 : 80, maxPer: 8, rotate: aux ? '90' : '180', byColor: !aux, sizeMap: '', note: '' };
 };
@@ -670,6 +678,8 @@ function refresh() { renderFilters(); renderTree(); renderMain(); }
 const TABS = [['files', 'Tài liệu'], ['qty', 'Sản lượng'], ['fab', 'Loại vải'], ['pat', 'Mẫu rập'], ['cut', 'Tác nghiệp cắt'], ['dm', 'Định mức']];
 function renderMain() {
   const M = $('#main');
+  if (cur && cur.parser !== PARSER && cur.files.some(f => /\.dxf$/i.test(f.name))) { const s = cur; if (!s.busyRead) { s.busyRead = true; reparse(s).then(async () => { delete s.busyRead; await DB.put('styles', s); refresh(); }); } }
+  else if (cur) migrate(cur);
   if (!cur) {
     M.innerHTML = `<div class="empty"><h2>Chọn hoặc tạo một mã hàng</h2>
     <ol><li>Bấm <b>Chọn folder dữ liệu</b> để đọc folder trên máy (Năm / Tháng / Khách hàng / Mã hàng / SDMN - DM), hoặc bấm <b>+ Mã hàng mới</b>, chọn năm, tháng, khách hàng.</li><li>Tải file: DXF mẫu rập, file sản lượng Excel, tài liệu kỹ thuật (hoặc 1 file .zip gồm tất cả).</li>
@@ -727,22 +737,47 @@ async function addFiles(files) {
   try { await save(); } catch (e) { toast('Không lưu được (bộ nhớ trình duyệt đầy?).', true); }
   refresh();
 }
-function guessFabric(text) {
-  const t = Engine.norm(text);
-  if (/LINING|LOT|LÓT/.test(t)) return 'LÓT';
-  if (/MEX|FUS|INTERLIN|KEO/.test(t)) return 'MEX';
-  if (/PAD|WADD|BONG|BÔNG/.test(t)) return 'BÔNG';
-  if (/DUNG|DỰNG/.test(t)) return 'DỰNG';
-  if (/CONTRAST|COMBO|PHOI|PHỐI/.test(t)) return 'PHỐI';
-  if (/KEP|KẸP/.test(t)) return 'KẸP TẦNG';
-  return 'CHÍNH';
+// Bảng variant chép đúng từ Modaris: [fabric, Tot.Nb.Pce, có lật đôi (DH/DV)]
+const VARIANTS = { '327214_-_sx': {
+  'THAN TRUOC X1': ['1', 1, 0], 'THAN SAU X1': ['1', 1, 0], 'TAY X2': ['1', 2, 1], 'CO NGAN X1': ['1', 1, 0],
+  'CO DAI X1': ['1', 1, 0], 'NEP X2 ( EP MEX )': ['1', 2, 1], 'CHUN CO X1': ['C', 1, 0], 'CHUN TAY X2': ['C', 1, 0] },
+'327215_-_sx': {
+  'THAN TRUOC X1': ['1', 1, 0], 'THAN SAU X1': ['1', 1, 0], 'TAY X2': ['1', 2, 1], 'CO NGAN X1': ['1', 1, 0],
+  'CO DAI X1': ['1', 1, 0], 'NEP X2 ( EP MEX )': ['1', 2, 1], 'CHUN CO': ['C', 1, 0], 'CHUN TAY': ['C', 1, 0] } };
+function declared(s, src, p) {
+  const k = bare(p.name), v = (s.variant || {})[k]; if (v && v.fabric) return v;
+  const b = (VARIANTS[stem(src)] || {})[k]; if (b) return { fabric: b[0], qty: b[1], pair: !!b[2] };
+  return { fabric: String(p.material || '').trim().toUpperCase() };
+}
+// Bảng variant dán vào: đọc theo tiêu đề Piece name, DH, DV, Tot.Nb.Pce, fabric
+function readVariant(text, names) {
+  const rows = text.split(/\r?\n/).map(l => l.split(l.includes('\t') ? '\t' : /[;|]|\s{2,}/).map(x => x.trim()));
+  let h = {}; const map = {};
+  for (const r of rows) {
+    const i = r.findIndex(c => names.has(bare(c)));
+    if (i < 0) { const c = r.map(bare), f = c.findIndex(x => /^(FABRIC|VAI|NGUYEN LIEU)/.test(x)); if (f >= 0) h = { f, t: c.findIndex(x => /^TOT/.test(x)), dh: c.indexOf('DH'), dv: c.indexOf('DV') }; continue; }
+    const codes = fabList(r[h.f ?? i + 1]); if (!codes.length) continue;
+    const k = bare(r[i]), e = map[k] || (map[k] = { fabric: '' });
+    e.fabric = [...new Set([...fabList(e.fabric), ...codes])].join(', ');
+    if (h.t >= 0 && num(r[h.t]) > 0) e.qty = num(r[h.t]);
+    if (h.dh >= 0 || h.dv >= 0) e.pair = num(r[h.dh]) > 0 || num(r[h.dv]) > 0;
+  }
+  return map;
+}
+const fabList = v => String(v || '').split(/[,+;]/).map(fabCode).filter(Boolean);
+const qtyFromName = n => { const m = /(?:^|[\s_(])X\s?(\d+)\b/i.exec(n); return m ? +m[1] : 0; };
+function migrate(s) { // đổi tên cũ CHÍNH/LÓT/MEX… sang mã 1/VL/M…
+  s.fabrics.forEach(f => f.name = fabCode(f.name));
+  s.pieces.forEach(p => p.fabric = fabList(p.fabric).join(', '));
 }
 function ensureFabric(s, name) { if (!s.fabrics.some(f => Engine.norm(f.name) === Engine.norm(name))) s.fabrics.push(newFabric(name)); }
-const PARSER = 3;
+const PARSER = 7;
 const stem = n => n.split('/').pop().replace(/\.[^.]+$/, '').trim().toLowerCase();
 async function reparse(s, unit) { // đọc lại mọi DXF (kèm RUL cùng tên) từ file đã lưu
   const ruls = s.files.filter(f => /\.rul$/i.test(f.name)), dxfs = s.files.filter(f => /\.dxf$/i.test(f.name));
+  migrate(s);
   const old = s.pieces;
+  const keepEdit = s.parser === PARSER;
   let next = old.filter(p => p.src === 'manual' || p.src === 'demo');
   for (const f of dxfs) {
     const src = f.rel || f.name;
@@ -754,10 +789,10 @@ async function reparse(s, unit) { // đọc lại mọi DXF (kèm RUL cùng tên
       for (const p of r.pieces) {
         let size = p.size;
         if (!p.graded && !size) { const m = /[_\- ](XXS|XS|S|M|L|XL|XXL|XXXL|[1-6]XL?|\d{2,3})\.dxf$/i.exec(f.name); size = m ? m[1].toUpperCase() : '*'; }
-        const prev = old.find(o => o.src === src && o.name === p.name && o.edited);
-        const fabric = prev ? prev.fabric : guessFabric(p.material || p.name);
-        ensureFabric(s, fabric);
-        next.push({ id: uid(), src, name: p.name, size: String(size).toUpperCase(), fabric, qty: prev ? prev.qty : p.qty, pair: prev ? prev.pair : p.qty % 2 === 0, edited: !!prev, graded: p.graded, poly: p.poly });
+        const prev = keepEdit && old.find(o => o.src === src && o.name === p.name && o.edited);
+        const v = declared(s, src, p), fabric = prev ? prev.fabric : v.fabric, n = v.qty || qtyFromName(p.name) || p.qty;
+        fabList(fabric).forEach(c => ensureFabric(s, c));
+        next.push({ id: uid(), src, name: p.name, size: String(size).toUpperCase(), fabric, qty: prev ? prev.qty : n, pair: prev ? prev.pair : v.pair ?? n % 2 === 0, edited: !!prev, graded: p.graded, poly: p.poly });
       }
       f.err = '';
       f.info = `${r.count} chi tiết · ` + (r.sizes ? `nhảy cỡ theo ${rulF.name}: ${r.sizes.join(' ')} (cỡ gốc ${r.sample})` : `cỡ: ${[...new Set(r.pieces.map(p => p.size || '?'))].join(' ')} · không có file RUL cùng tên`) +
@@ -772,7 +807,9 @@ const bare = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '
 const FAB_NAMES = { CHINH: 'CHÍNH', LOT: 'LÓT', PHOI: 'PHỐI', MEX: 'MEX', BONG: 'BÔNG', DUNG: 'DỰNG', 'KEP TANG': 'KẸP TẦNG', KEP: 'KẸP TẦNG' };
 function fabricLabel(v) {
   const m = /^(?:VAI )?(CHINH|LOT|PHOI|MEX|BONG|DUNG|KEP TANG|KEP)(?: ?(\d+))?$/.exec(bare(v));
-  return m ? FAB_NAMES[m[1]] + (m[2] ? ' ' + m[2] : '') : null;
+  if (m) return fabCode(FAB_NAMES[m[1]] + (m[2] ? ' ' + m[2] : ''));
+  const c = /^(VC|VL|VP) ?(\d*)$/.exec(bare(v));
+  return c ? fabCode(c[1] + c[2]) : null;
 }
 // Bảng kiểu: [MÀU 1 | CỠ | XS | S …] / [SẢN LƯỢNG | | 16 | 507 …], cột bên phải ghi loại vải (ô gộp)
 function parseBlocks(rows, merges = []) {
@@ -796,7 +833,7 @@ function parseBlocks(rows, merges = []) {
     if (!cols.length || !q) return;
     const color = r.slice(0, c).map(v => String(v ?? '').trim()).filter(Boolean).join(' ') || 'MÀU ' + (blocks.length + 1);
     const label = labels.find(l => i >= l.from && i <= l.to) || labels.filter(l => l.from <= i + 1).pop() || labels[0];
-    blocks.push({ fabric: label ? label.name : 'CHÍNH', color, sizes: cols.map(x => x[1]), qty: cols.map(([j]) => Math.max(0, Math.round(num(String(q[j] ?? '').replace(/[.,](?=\d{3}\b)/g, ''))))) });
+    blocks.push({ fabric: label ? label.name : '1', color, sizes: cols.map(x => x[1]), qty: cols.map(([j]) => Math.max(0, Math.round(num(String(q[j] ?? '').replace(/[.,](?=\d{3}\b)/g, ''))))) });
   });
   return blocks;
 }
@@ -812,7 +849,7 @@ function tableOf(blocks) {
 function applyBlocks(s, blocks) {
   const by = new Map();
   blocks.forEach(b => { if (!by.has(b.fabric)) by.set(b.fabric, []); by.get(b.fabric).push(b); });
-  const main = by.has('CHÍNH') ? 'CHÍNH' : by.keys().next().value;
+  const main = by.has('1') ? '1' : by.keys().next().value;
   Object.assign(s, tableOf(by.get(main)));
   s.fabrics.forEach(f => delete f.own);
   for (const [name, list] of by) {
@@ -859,8 +896,8 @@ async function importQty(s, f) {
     if (hi >= 0) {
       const head = rows[hi].map(x => String(x).trim().toLowerCase());
       for (const r of rows.slice(hi + 1)) {
-        const name = String(r[0] || '').trim(); if (!name) continue;
-        ensureFabric(s, name);
+        let name = String(r[0] || '').trim(); if (!name) continue;
+        name = fabCode(name); ensureFabric(s, name);
         const fb = s.fabrics.find(x => Engine.norm(x.name) === Engine.norm(name));
         for (const [k, label] of FAB_COLS.slice(1)) {
           const i = head.indexOf(label.toLowerCase()); if (i < 0 || String(r[i]).trim() === '') continue;
@@ -916,12 +953,15 @@ function panePat(P) {
   (dxf.length ? `<div class="card"><h3>Kết quả đọc mẫu</h3>${dxf.map(f => `<p class="${f.err ? 'warn' : ''}"><b>${esc(f.name)}</b>: ${esc(f.err || f.info || 'chưa đọc')}</p>`).join('')}
     <div class="row"><button class="btn" data-act="reparse">Đọc lại mẫu</button>${graded ? `<label><input type="checkbox" id="verified" ${cur.verified ? 'checked' : ''}> Tôi đã đối chiếu kích thước các cỡ với Modaris, đúng</label>` : ''}</div></div>` : '') +
   `<p class="muted">Kiểm tra vải, số lượng/SP và kích thước từng cỡ. Dài = chiều canh sợi. Cỡ <code>*</code> = dùng chung mọi cỡ.</p>
-  <div class="scroll"><table><tr><th>Hình (các cỡ chồng nhau)</th><th>Tên chi tiết</th><th>Loại vải</th><th>SL/SP</th><th>Đối xứng</th><th>Cỡ: dài × rộng (cm)</th><th></th></tr>
+  <datalist id="fabcodes">${[...new Set([...FAB_TYPES, 'C'])].map(x => `<option value="${x}">`).join('')}</datalist>
+  <p class="note">Mã nguyên liệu: 1, 2, 3 = vải chính · VL = lót · VP = phối · M = mex · B = bông. Một chi tiết dùng 2 nguyên liệu ghi "1, M". App không tự gán: để trống là chưa tính.</p>
+  <div class="card"><h3>Lấy Fabric từ variant Modaris</h3><p class="muted">Copy bảng variant (Piece name, DH, DV, Tot.Nb.Pce, fabric, kèm dòng tiêu đề) rồi dán vào đây.</p><textarea id="vartext" rows="5" style="width:100%"></textarea><button class="btn pri" data-act="variant">Gán theo variant</button></div>
+  <div class="scroll"><table><tr><th>Hình (các cỡ chồng nhau)</th><th>Tên chi tiết</th><th>Nguyên liệu</th><th>SL/SP</th><th>Cỡ: dài × rộng (cm)</th><th></th></tr>
   ${G.map(list => { const p = list[0], i = cur.pieces.indexOf(p); return `<tr><td>${nestSVG(list)}</td><td><input data-pc="${i},name" value="${esc(p.name)}"><div class="muted">${esc(p.src.split('/').pop())}</div></td>
-  <td><select data-pc="${i},fabric">${cur.fabrics.map(f => `<option ${Engine.norm(f.name) === Engine.norm(p.fabric) ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></td>
-  <td><input class="q" type="number" min="0" data-pc="${i},qty" value="${p.qty}"></td><td><input type="checkbox" data-pc="${i},pair" ${p.pair ? 'checked' : ''}></td>
+  <td><input class="q" data-pc="${i},fabric" value="${esc(p.fabric)}" list="fabcodes" placeholder="chưa khai"></td>
+  <td><input class="q" type="number" min="0" data-pc="${i},qty" value="${p.qty}">${p.pair ? '<div class="muted">đối xứng trái/phải</div>' : ''}</td>
   <td>${list.map(x => { const b = Engine.bbox(x.poly); return `<span class="sz"><b>${esc(x.size)}</b> ${fmt(b.w, 1)}×${fmt(b.h, 1)}</span>`; }).join('')}${p.graded ? '' : ` <input class="q" data-pc="${i},size" value="${esc(p.size)}" title="Cỡ">`}</td>
-  <td><button class="btn sm" data-rot="${i}">Xoay 90°</button> <button class="btn sm danger" data-rmpc="${i}">Xoá</button></td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">Chưa có chi tiết. Lấy từ folder, tải DXF, hoặc nhập tay bên dưới.</td></tr>'}</table></div>
+  <td><button class="btn sm" data-rot="${i}">Xoay 90°</button> <button class="btn sm danger" data-rmpc="${i}">Xoá</button></td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">Chưa có chi tiết. Lấy từ folder, tải DXF, hoặc nhập tay bên dưới.</td></tr>'}</table></div>
   <div class="card"><h3>Nhập chi tiết bằng tay (dải mex, bông, chi tiết chữ nhật)</h3><div class="grid">
   <label>Tên<input id="m_name"></label><label>Cỡ<input id="m_size" value="*"></label><label>Loại vải<select id="m_fab">${(cur.fabrics.length ? cur.fabrics.map(f => f.name) : FAB_TYPES).map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
   <label>Dài (cm)<input id="m_l"></label><label>Rộng (cm)<input id="m_w"></label><label>SL/SP<input id="m_q" value="1"></label><label>Độ đầy % (100 = chữ nhật)<input id="m_f" value="100"></label></div>
@@ -933,7 +973,7 @@ function ungradedDXF(s) { // có file .RUL nhưng chưa nhảy được cỡ
   return s.files.filter(f => /\.dxf$/i.test(f.name) && ruls.has(stem(f.name)) &&
     (f.err || new Set(s.pieces.filter(p => stem(p.src) === stem(f.name)).map(p => p.size)).size < 2)).map(f => f.name);
 }
-async function compute() {
+async function compute(only) {
   const s = cur;
   if (!s.sizes.length || !s.colors.some(c => c.qty.some(q => q > 0))) return toast('Chưa có sản lượng.', true);
   if (!s.fabrics.length || !s.pieces.length) return toast('Cần có loại vải và chi tiết rập.', true);
@@ -942,8 +982,10 @@ async function compute() {
   const busy = $('#busy'); busy.hidden = false;
   try {
     const out = [];
-    for (const f of s.fabrics) out.push(await Engine.computeFabric(f, s.pieces, s.sizes, s.colors, m => $('#busytext').textContent = m));
-    s.result = { at: Date.now(), fabrics: out, stale: false };
+    for (const f of s.fabrics.filter(f => !only || f.name === only)) out.push(await Engine.computeFabric(f, s.pieces, s.sizes, s.colors, m => $('#busytext').textContent = m));
+    const keep = only && s.result ? s.result.fabrics.filter(r => r.fabric.name !== only).map(r => ({ ...r, old: r.old || !!s.result.stale })) : [];
+    const order = r => s.fabrics.findIndex(f => f.name === r.fabric.name);
+    s.result = { at: Date.now(), fabrics: keep.concat(out).filter(r => order(r) >= 0).sort((a, b) => order(a) - order(b)), stale: false };
     await DB.put('styles', s);
   } catch (e) { console.error(e); toast('Lỗi khi tính: ' + e.message, true); }
   busy.hidden = true; refresh();
@@ -957,19 +999,24 @@ function markerSVG(m, width) {
       (b.w > 12 && b.h > 8 ? `<text x="${p.x + b.w / 2}" y="${p.y + b.h / 2}">${esc(p.size)}</text>` : '');
   }).join('')}</svg>`;
 }
+function limitBox() {
+  const pick = (i, k, list, unit) => `<select data-fab="${i},${k}" aria-label="Chọn nhanh"><option value="">Chọn nhanh</option>${list.map(v => `<option value="${v}">${v} ${unit}</option>`).join('')}</select>`;
+  return `<div class="card"><h3>Giới hạn sơ đồ</h3><p class="muted">Chọn nhanh hoặc nhập tay, rồi bấm Tính.</p><div class="scroll"><table><tr><th>Nguyên liệu</th><th>Dài SĐ tối đa (m)</th><th>SP tối đa/sơ đồ</th><th></th></tr>
+  ${cur.fabrics.map((f, i) => `<tr><td>${esc(fabTitle(f.name))}</td><td><input class="q" inputmode="decimal" data-fab="${i},maxLen" value="${f.maxLen}"> ${pick(i, 'maxLen', [4, 6, 8, 10, 12, 15], 'm')}</td><td><input class="q" inputmode="numeric" data-fab="${i},maxPer" value="${f.maxPer}"> ${pick(i, 'maxPer', [4, 6, 8, 10, 12, 16], 'SP')}</td><td><button class="btn sm pri" data-run="${i}">Chạy SĐ ${esc(f.name)}</button></td></tr>`).join('')}</table></div></div>`;
+}
 function calcBar() {
-  return `<div class="row"><button class="btn pri" data-act="calc">${cur.result ? 'Tính lại' : 'Tính tối ưu'}</button>
+  return `${cur.pieces.some(p => !p.fabric) ? `<p class="warn">Chưa khai nguyên liệu, chưa được tính: ${esc([...new Set(cur.pieces.filter(p => !p.fabric).map(p => p.name))].join(', '))}</p>` : ''}<div class="row"><button class="btn pri" data-act="calc">${cur.result ? 'Tính lại' : 'Tính tất cả'}</button>
   ${cur.result ? '<button class="btn" data-act="xlsx">Xuất Excel</button><button class="btn" data-act="csv">Phiếu khai sơ đồ (CSV)</button><button class="btn" data-act="print">In / PDF</button>' : ''}</div>
   ${cur.pieces.some(p => p.graded) && !cur.verified ? '<p class="warn"><b>Cỡ được nhảy từ file RUL, chưa đối chiếu.</b> So kích thước ở tab Mẫu rập với Modaris trước khi dùng định mức.</p>' : ''}
   ${cur.result?.stale ? '<p class="warn">Dữ liệu đã thay đổi sau lần tính này. Bấm <b>Tính lại</b>.</p>' : ''}`;
 }
 function paneCut(P) {
   const R = cur.result;
-  P.innerHTML = calcBar() + (!R ? '<p class="muted">Chưa tính.</p>' : R.fabrics.map(r => {
+  P.innerHTML = limitBox() + calcBar() + (!R ? '<p class="muted">Chưa tính.</p>' : R.fabrics.map(r => {
     if (r.error) return `<div class="card"><h3>${esc(r.fabric.name)}</h3><p class="warn">${esc(r.error)}</p></div>`;
     const diff = r.cut.some((row, c) => row.some((v, s) => v !== r.qty[c][s]));
-    return `<div class="card"><h3>${esc(r.fabric.name)} <span class="muted">khổ ${r.fabric.width} cm (cắt ${fmt(r.usable, 1)}) · hiệu suất ${fmt(r.eff * 100, 1)}%</span></h3>
-    ${r.fabric.note ? `<p class="note">${esc(r.fabric.note)}</p>` : ''}${r.overLen ? '<p class="warn">Có sơ đồ dài hơn chiều dài bàn. Giảm "SP tối đa/sơ đồ" rồi tính lại.</p>' : ''}
+    return `<div class="card"><h3>${esc(fabTitle(r.fabric.name))} <span class="muted">khổ ${r.fabric.width} cm (cắt ${fmt(r.usable, 1)}) · hiệu suất ${fmt(r.eff * 100, 1)}%</span></h3>
+    ${r.fabric.note ? `<p class="note">${esc(r.fabric.note)}</p>` : ''}${r.old ? '<p class="warn">Kết quả cũ, dữ liệu đã đổi. Hãy chạy lại nguyên liệu này.</p>' : ''}${r.overLen ? '<p class="warn">Chỉ 1 SP đã dài hơn chiều dài sơ đồ tối đa. Hãy nhập chiều dài lớn hơn rồi tính lại.</p>' : ''}
     <div class="scroll"><table><tr><th>Sơ đồ</th><th>Tỉ lệ cỡ</th>${r.rowNames.map(n => `<th>Lớp: ${esc(n)}</th>`).join('')}<th>Tổng lớp</th><th>Số bàn</th><th>Dài SĐ (m)</th><th>Hiệu suất</th><th>Vải (m)</th></tr>
     ${r.rows.map((m, i) => `<tr><td>${esc(mname(r, i))}</td><td>${esc(Engine.ratioText(m.ratio, r.sizes))}</td>${m.plies.map(p => `<td class="n">${p}</td>`).join('')}<td class="n">${m.total}</td><td class="n">${m.tables}</td><td class="n">${fmt(m.len)}</td><td class="n">${fmt(m.eff * 100, 1)}%</td><td class="n">${fmt(m.meters, 1)}</td></tr>`).join('')}</table></div>
     <p class="${diff ? 'warn' : 'ok'}">${diff ? 'Số cắt lệch so với sản lượng – kiểm tra lại.' : `Cắt đủ đúng ${r.pieces} SP theo từng màu, cỡ.`}</p>
@@ -1020,7 +1067,7 @@ function template() {
   const ws = XLSX.utils.aoa_to_sheet([['MÀU VẢI'], ['MÀU 1', 'CỠ', 'XS', 'S', 'M', 'L', 'XL', 'VẢI CHÍNH'], ['SẢN LƯỢNG', '', 16, 507, 1249, 2321, 2089], [], ['MÀU 2', 'CỠ', '1X', '2X', '3X', '4X'], ['SẢN LƯỢNG', '', 509, 3229, 2102, 86]]);
   ws['!merges'] = [{ s: { r: 1, c: 7 }, e: { r: 5, c: 7 } }];
   XLSX.utils.book_append_sheet(wb, ws, 'SanLuong');
-  const ex = ['CHÍNH', 'LÓT', 'MEX'].map(n => { const f = newFabric(n); return FAB_COLS.map(([k]) => k === 'byColor' ? (f[k] ? 'C' : 'K') : f[k]); });
+  const ex = ['1', 'VL', 'M'].map(n => { const f = newFabric(n); return FAB_COLS.map(([k]) => k === 'byColor' ? (f[k] ? 'C' : 'K') : f[k]); });
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([FAB_COLS.map(c => c[1]), ...ex]), 'Vai');
   XLSX.writeFile(wb, 'Mau_SanLuong.xlsx');
 }
@@ -1069,20 +1116,20 @@ async function submitDlg(e) {
   if (styles.some(s => s !== editing && s.year === d.year && s.month === d.month && s.customer === d.customer && s.code === d.code)) return toast('Mã hàng này đã có trong tháng.', true);
   const same = styles.find(s => s !== editing && s.year === d.year && s.month === d.month && s.customer === d.customer && codeKey(s.code) === codeKey(d.code));
   if (same && !confirm(`Đã có mã "${same.code}" giống mã này. Vẫn tạo thêm?`)) return;
-  if (editing) Object.assign(editing, d); else { cur = { id: uid(), ...d, sizes: ['S', 'M', 'L', 'XL'], colors: [], fabrics: [newFabric('CHÍNH')], pieces: [], files: [], result: null }; styles.push(cur); tab = 'files'; }
+  if (editing) Object.assign(editing, d); else { cur = { id: uid(), ...d, sizes: ['S', 'M', 'L', 'XL'], colors: [], fabrics: [newFabric('1')], pieces: [], files: [], result: null }; styles.push(cur); tab = 'files'; }
   $('#dlg').close(); await save(); refresh();
 }
 async function demo() {
   const sizes = ['S', 'M', 'L', 'XL'];
   cur = { id: uid(), year: 2027, month: 1, customer: 'KHÁCH DEMO', code: 'DEMO-JK01', desc: 'Dữ liệu minh hoạ (không phải mẫu thật)', sizes,
-    colors: [{ name: 'ĐEN', qty: [120, 240, 240, 120] }, { name: 'NAVY', qty: [60, 120, 120, 60] }], fabrics: ['CHÍNH', 'LÓT', 'MEX'].map(newFabric), pieces: [], files: [], result: null };
+    colors: [{ name: 'ĐEN', qty: [120, 240, 240, 120] }, { name: 'NAVY', qty: [60, 120, 120, 60] }], fabrics: ['1', 'VL', 'M'].map(newFabric), pieces: [], files: [], result: null };
   cur.fabrics[2].sizeMap = 'S>M, XL>L';
   sizes.forEach((sz, k) => {
     const g = k * 2;
     const front = [[0, 0], [66 + g, 0], [66 + g, 18], [60 + g, 22 + g / 2], [46 + g, 28 + g / 2], [40 + g, 29 + g / 2], [0, 30 + g / 2]];
     const back = [[0, 0], [68 + g, 0], [70 + g, 8], [68 + g, 16], [48 + g, 27 + g / 2], [0, 29 + g / 2]];
     const sleeve = [[0, 8], [46 + g, 0], [58 + g, 12], [60 + g, 22], [58 + g, 32], [46 + g, 44 + g / 2], [0, 34]];
-    for (const [fab, list] of [['CHÍNH', [['Thân trước', front, 2], ['Thân sau', back, 2], ['Tay', sleeve, 2], ['Cổ', Engine.rect(44 + g, 9, 90), 2]]], ['LÓT', [['Lót thân trước', front, 2], ['Lót thân sau', back, 2], ['Lót tay', sleeve, 2]]], ['MEX', [['Mex cổ', Engine.rect(44 + g, 8, 90), 1], ['Mex nẹp', Engine.rect(62 + g, 6, 100), 2]]]])
+    for (const [fab, list] of [['1', [['Thân trước', front, 2], ['Thân sau', back, 2], ['Tay', sleeve, 2], ['Cổ', Engine.rect(44 + g, 9, 90), 2]]], ['VL', [['Lót thân trước', front, 2], ['Lót thân sau', back, 2], ['Lót tay', sleeve, 2]]], ['M', [['Mex cổ', Engine.rect(44 + g, 8, 90), 1], ['Mex nẹp', Engine.rect(62 + g, 6, 100), 2]]]])
       for (const [name, poly, q] of list) cur.pieces.push({ id: uid(), src: 'demo', name, size: sz, fabric: fab, qty: q, pair: q === 2, poly });
   });
   styles.push(cur); await save(); tab = 'cut'; refresh();
@@ -1104,7 +1151,8 @@ document.addEventListener('click', async e => {
   else if (d.rmcolor) { cur.colors.splice(+d.rmcolor, 1); stale(); }
   else if (d.rmfab) { if (!confirm('Xoá loại vải này?')) return; cur.fabrics.splice(+d.rmfab, 1); cur.result = null; }
   else if (d.rmpc) { const k = groupKey(cur.pieces[+d.rmpc]); cur.pieces = cur.pieces.filter(p => groupKey(p) !== k); stale(); }
-  else if (d.rot) { const k = groupKey(cur.pieces[+d.rot]); cur.pieces.filter(p => groupKey(p) === k).forEach(p => { const b = Engine.bbox(p.poly); p.poly = p.poly.map(([x, y]) => [b.h - (y - b.y0), x - b.x0]); }); stale(); }
+  else if (d.run) return compute(cur.fabrics[+d.run].name);
+    else if (d.rot) { const k = groupKey(cur.pieces[+d.rot]); cur.pieces.filter(p => groupKey(p) === k).forEach(p => { const b = Engine.bbox(p.poly); p.poly = p.poly.map(([x, y]) => [b.h - (y - b.y0), x - b.x0]); }); stale(); }
   else switch (d.act) {
     case 'folder': return pickFolder();
     case 'stylefolder': return pickStyleFolder();
@@ -1114,6 +1162,15 @@ document.addEventListener('click', async e => {
     case 'edit': return openDlg(cur);
     case 'demo': return demo();
     case 'calc': return compute();
+      case 'variant': {
+        const map = readVariant($('#vartext').value, new Set(cur.pieces.map(p => bare(p.name))));
+        const n = Object.keys(map).length; if (!n) return toast('Không khớp được tên chi tiết nào trong bảng đã dán.', true);
+        cur.variant = { ...cur.variant, ...map };
+        cur.pieces.forEach(p => { const v = map[bare(p.name)]; if (v) { p.fabric = v.fabric; if (v.qty) p.qty = v.qty; if ('pair' in v) p.pair = v.pair; p.edited = true; fabList(v.fabric).forEach(c => ensureFabric(cur, c)); } });
+        const miss = [...new Set(cur.pieces.filter(p => !p.fabric).map(p => p.name))];
+        toast(`Đã gán ${n} chi tiết theo variant.` + (miss.length ? ' Còn thiếu: ' + miss.join(', ') : ''));
+        stale(); await save(); return renderMain();
+      }
     case 'xlsx': return exportXLSX();
     case 'csv': return exportCSV();
     case 'print': document.querySelectorAll('#pane details').forEach(x => x.open = true); return print();
@@ -1166,9 +1223,11 @@ document.addEventListener('change', async e => {
     else if (k === 'byColor') f[k] = !!t.value;
     else if (['rotate', 'sizeMap', 'note'].includes(k)) f[k] = t.value;
     else {
+      if (!t.value) return;
       let v = Math.max(0, num(t.value, f[k]));
       if (k === 'maxPlies' || k === 'maxPer') v = Math.max(1, Math.round(v));
-      if (k === 'maxPer') v = Math.min(20, v);
+      if (k === 'maxPer') v = Math.min(60, v);
+      if (k === 'maxLen') v = Math.max(0.5, v);
       if (k === 'shrinkL' || k === 'shrinkW') v = Math.min(30, v);
       f[k] = v;
     }
@@ -1176,7 +1235,9 @@ document.addEventListener('change', async e => {
   else if (d.pc) {
     const [i, k] = d.pc.split(','), p = cur.pieces[+i];
     const v = k === 'pair' ? t.checked : k === 'qty' ? Math.max(0, Math.round(num(t.value))) : t.value.trim(), key = groupKey(p);
-    cur.pieces.filter(x => groupKey(x) === key).forEach(x => { x[k] = v; x.edited = true; });
+    const val = k === 'fabric' ? fabList(v).join(', ') : v;
+    if (k === 'fabric') fabList(val).forEach(c => ensureFabric(cur, c));
+    cur.pieces.filter(x => groupKey(x) === key).forEach(x => { x[k] = val; if (k === 'qty') x.pair = val % 2 === 0; x.edited = true; });
   }
   else return;
   stale(); await save(); renderMain();
@@ -1238,7 +1299,7 @@ async function syncFolder(entries) {
       $('#busytext').textContent = `${info.customer} / ${info.code}`;
       const near = styles.filter(x => x.year === info.year && x.month === info.month && tidy(x.customer, 'KH') === info.customer);
       let s = near.find(x => tidy(x.code, 'MH') === info.code) || near.find(x => codeKey(x.code) === codeKey(info.code));
-      if (!s) { s = { id: uid(), year: info.year, month: info.month, customer: info.customer, code: info.code, desc: '', sizes: [], colors: [], fabrics: [newFabric('CHÍNH')], pieces: [], files: [], result: null }; styles.push(s); added++; }
+      if (!s) { s = { id: uid(), year: info.year, month: info.month, customer: info.customer, code: info.code, desc: '', sizes: [], colors: [], fabrics: [newFabric('1')], pieces: [], files: [], result: null }; styles.push(s); added++; }
       const r = await importInto(s, files, info.base, errors);
       const touched = r.touched; removed += r.removed;
       if (touched) { changed++; if (s.result) s.result.stale = true; s.updated = Date.now(); await DB.put('styles', s); }
