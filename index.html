@@ -1644,6 +1644,32 @@ document.addEventListener('click',async e=>{const t=e.target,del=t.dataset.seamd
     if(t.id==='seamadd'){const g=id=>{const v=$('#'+id).value,k=v.lastIndexOf('|');return[v.slice(0,k),+v.slice(k+1)]};L=[...L,{a:g('sa'),b:g('sb')}]}
     cur.seams[pick]=L}
   await save();renderMain()});
+function sheetKhop(wb,D,no){ // đúng bố cục sheet mẫu 4_Khop_duong_may
+  const inch=!spec()?.cm,n=D.sizes.length,thin={style:'thin'},box={left:thin,right:thin,top:thin,bottom:thin},solid=a=>({type:'pattern',pattern:'solid',fgColor:{argb:a}});
+  const w=wb.addWorksheet('4_Khop_duong_may',{pageSetup:{paperSize:9,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0}});
+  [36,20,...D.sizes.map(()=>9),60].forEach((x,i)=>w.getColumn(i+1).width=x);
+  w.addRow([`KHỚP ĐƯỜNG MAY GIỮA CÁC CHI TIẾT (${inch?'inch':'cm'}) - đo trên rập sau nhảy`]).font={name:'Arial',size:12,bold:true};w.addRow([]);
+  w.addRow(['Cặp đường may','Chi tiết',...D.sizes,'Nhận xét']).eachCell(c=>{c.font={name:'Arial',size:10,bold:true,color:{argb:'FFFFFFFF'}};c.fill=solid('FF1F3864');c.border=box;c.alignment={horizontal:'center',vertical:'middle',wrapText:true}});
+  const col=i=>{let k=i+3,t='';while(k){t=String.fromCharCode(65+(k-1)%26)+t;k=Math.floor((k-1)/26)}return t};
+  const add=(name,piece,vals,note='',diff)=>{const r=w.addRow([name,piece,...vals.map(v=>v==null?'—':+v.toFixed(3)),note]);
+    r.eachCell({includeEmpty:true},(c,k)=>{const num=k>2&&k<n+3;c.font={name:'Arial',size:9,bold:!!diff};c.border=box;c.alignment={horizontal:num?'center':'left',vertical:'middle',wrapText:true};if(num)c.numFmt=diff?'0.000':'0.00';if(diff)c.fill=solid(diff.bad?'FFF8CBAD':'FFE2EFDA')});return r};
+  const sub=(a,b)=>a.map((v,i)=>v!=null&&b[i]!=null?v-b[i]:null);
+  const pair=(names,x,y,name,swap,ease)=>{const d=swap?sub(y[1],x[1]):sub(x[1],y[1]),ok=d.filter(v=>v!=null),tol=inch?0.125:0.3,flat=ok.length&&Math.max(...ok)-Math.min(...ok)<=tol,zero=ok.length&&Math.max(...ok.map(Math.abs))<=tol;
+    const note=!ok.length?'Không đo được':zero&&!ease?'Khớp ở mọi cỡ':flat?`Giữ chênh ổn định (${ok[0]>0?'+':''}${ok[0].toFixed(2)}) ở mọi cỡ`:`Chênh không đều (${Math.min(...ok).toFixed(2)} đến ${Math.max(...ok).toFixed(2)}) - kiểm tra nhảy cỡ`;
+    const a=add(names[0],x[0],x[1]),b=add(names[1],y[0],y[1]);
+    add(name,'',d.map((v,i)=>v),note,{bad:!flat}).eachCell((c,k)=>{const i=k-3;if(i>=0&&i<n&&d[i]!=null)c.value={formula:swap?`${col(i)}${b.number}-${col(i)}${a.number}`:`${col(i)}${a.number}-${col(i)}${b.number}`,result:d[i]}})};
+  const R=seamRows(D),P=l=>[String(l[0]).replace(/ \(.*?\)$/,''),l[1]];let front,back,side;
+  for(const r of R){const[x,y]=r.lines.map(P),L=r.label;
+    if(/^Sườn/.test(L)){if(side&&side.every((v,i)=>Math.abs((v??0)-(x[1][i]??0))<0.05))continue;side=x[1];pair(['Sườn thân trước','Sườn thân sau'],x,y,'Lệch sườn trước − sau (nên ≈ 0)')}
+    else if(/nách trước/.test(L)){front=x[1];pair(['Nách thân trước (cong)','Đầu tay phía trước (cong)'],x,y,'Dư đầu tay − nách trước (độ vồng)',true,true)}
+    else if(/nách sau/.test(L)){back=x[1];pair(['Nách thân sau (cong)','Đầu tay phía sau (cong)'],x,y,'Dư đầu tay − nách sau (độ vồng)',true,true);
+      if(front)add('Nách trước vs nách sau - chênh','THAN TRUOC/SAU',sub(back,front),'Nách sau trừ nách trước',{})}
+    else if(/^Gấu/.test(L))add('Gấu thân sau − thân trước (sweep)','THAN TRUOC/SAU',sub(y[1],x[1]),'So chiều dài đường gấu',{})
+    else if(/^Đầu thân/.test(L)){add('Đầu thân phẳng - trước',x[0],x[1],'Chiều rộng đường đầu thân trước');add('Đầu thân phẳng - sau',y[0],y[1],'Chiều rộng đường đầu thân sau')}
+    else if(/bụng tay/.test(L))pair(['Bụng tay - cạnh 1','Bụng tay - cạnh 2'],x,y,'Lệch bụng tay (nên ≈ 0)')
+    else if(y)pair([L+' - 1',L+' - 2'],x,y,'Lệch')
+    else add(/dải/.test(L)?x[0]:L,x[0],x[1],/dải/.test(L)?'Chiều dài dải':'')}
+  if(!cur.seams?.[pick])w.addRow(['Cặp ghép tự động theo tên và hình chi tiết, cần đối chiếu trên Modaris.']).font={name:'Arial',size:8,italic:true}}
 // ---------- KIỂM RẬP ----------
 const INFO=['Loại sản phẩm','Cỡ gốc','Dải cỡ cần nhảy','Đơn vị bảng thông số','Rập khách đã nhảy size','Phần mềm mở rập','Ngày / Người làm'];
 function selfCross(p){const s=(a,b,c)=>Math.sign((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])),N=p.length;
@@ -1708,10 +1734,8 @@ async function exportKR(){if(!window.ExcelJS)return toast('Chưa tải được 
   const smp=cur.files.find(f=>(f.rel||f.name)===pick)?.sample,bi=Math.max(0,Z.findIndex(z=>z===smp));
   const c=sheet('3_Bang_nhay_size',`BẢNG NHẢY SIZE (cỡ gốc ${Z[bi]||''})`,[34,34,...Z.map(()=>8),70],['Vị trí / đường đo','Chi tiết áp dụng',...Z,'Cách nhảy trên rập']);
   S.rows.forEach(r=>add(c,[r.vi||r.en,'',...r.v.map(v=>v?num16(val(v)-val(r.v[bi])):''),'']));
-     const D=seamData(),m=D.sizes.length,d=sheet('4_Khop_duong_may','KHỚP ĐƯỜNG MAY GIỮA CÁC CHI TIẾT',[36,28,...D.sizes.map(()=>9),60],['Cặp đường may','Chi tiết',...D.sizes,'Nhận xét']);
-  seamRows(D).forEach(r=>{const rows=r.lines.map(([w,v],j)=>add(d,[j?'':r.label,w,...v.map(cm1),j?'':r.note])),n0=rows[0].number,k=rows.length;
-    if(k>1){d.mergeCells(n0,1,n0+k-1,1);d.mergeCells(n0,m+3,n0+k-1,m+3);rows[k-1].eachCell(c=>c.fill=fill(r.bad?'FFF8CBAD':'FFE2EFDA'))}});
-const e=sheet('5_Ten_chi_tiet','DANH SÁCH CHI TIẾT',[8,34,8,22,10,12,14,90],KH);krRows().forEach(r=>add(e,r,10));
+     sheetKhop(wb,seamData(),no);
+   const e=sheet('5_Ten_chi_tiet','DANH SÁCH CHI TIẾT',[8,34,8,22,10,12,14,90],KH);krRows().forEach(r=>add(e,r,10));
   const f=sheet('6_Ghi_chu','GHI CHÚ VÀ GIẢ ĐỊNH',[130],['Nội dung']);[...INFO.map(k=>k+': '+(cur.info?.[k]||'')),...(cur.krnote||'').split('\n')].forEach(x=>add(f,[x],10));
   download(new Blob([await wb.xlsx.writeBuffer()]),safe(`${no}_BAO_CAO_KIEM_TRA_NHAY_SIZE.xlsx`))}
 document.addEventListener('click',e=>{if(e.target.id==='tkx')exportTK();if(e.target.id==='krx')exportKR()});
