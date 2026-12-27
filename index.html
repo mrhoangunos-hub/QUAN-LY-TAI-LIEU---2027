@@ -886,8 +886,8 @@ async function reparse(s, unit) { // đọc lại mọi DXF (kèm RUL cùng tên
     if (unit !== undefined) f.unit = unit;
     try {
       const rulF = ruls.find(x => stem(x.name) === stem(f.name)) || (ruls.length === 1 && dxfs.length === 1 ? ruls[0] : null);
-      const text = await (await DB.get('files', f.id)).blob.text();
-      const r = Engine.parseDXF(text, f.unit || '', rulF ? await (await DB.get('files', rulF.id)).blob.text() : null);
+      const text = await await readTxt((await DB.get('files',f.id)).blob);
+      const r = Engine.parseDXF(text, f.unit || '', rulF ? await await readTxt((await DB.get('files',rulF.id)).blob) : null);
       for (const p of r.pieces) {
         let size = p.size;
         if (!p.graded && !size) { const m = /[_\- ](XXS|XS|S|M|L|XL|XXL|XXXL|[1-6]XL?|\d{2,3})\.dxf$/i.exec(f.name); size = m ? m[1].toUpperCase() : '*'; }
@@ -1954,7 +1954,7 @@ document.addEventListener('click',e=>{const i=e.target.dataset?.nrpng;if(i==null
 const AG=[['nw','Rộng cổ',/neck width/i],['fd','Sâu cổ trước',/front neck drop/i],['bd','Sâu cổ sau',/back neck drop/i],['ah','Sâu nách',/armhole depth/i],['fb','Ngang ngực thân trước',/front bust/i],['bb','Ngang ngực thân sau',/back bust/i],['sw','Ngang gấu (1 thân)',/sweep/i],['fl','Dài thân trước',/length.*\bcf\b|\bcf\b\)|@ CF/i],['bl','Dài thân sau',/@ CB|\bcb\b\)/i],['ua','Bắp tay (đo nửa vòng)',/upper ?arm/i],['so','Cửa tay (đo nửa vòng)',/sleeve opening/i],['sl','Dài tay',/sleeve length/i],['cn','Dài chun cổ',/neck opening/i],['ct','Dài chun tay',/sleeve opening/i,2],['np','Dài nẹp',/placket length/i]];
 const agKey=()=>pick, agGet=()=>cur.auto?.[agKey()];
 function agDraft(){const S=spec(),base=cur.files.find(f=>(f.rel||f.name)===pick)?.sample||onePerName(pick)[0]?.p.size;
-  const a=agGet()||cur.agd?.[pick];if(a)return a;const sizes=S?S.sizes:['XS','S','M','L','XL'];
+  const a=cur.agd?.[pick]||agGet();if(a)return a;const sizes=S?S.sizes:['XS','S','M','L','XL'];
   return{sizes,sample:sizes.includes(base)?base:sizes[Math.floor((sizes.length-1)/2)],cm:S?!!S.cm:true,v:agFill(sizes,sizes.includes(base)?base:sizes[Math.floor((sizes.length-1)/2)])}}
 function agFill(sizes,sample){const S=spec(),v={},m=S?S.sizes.indexOf(sample):-1;
   for(const[k,,re,mul=1]of AG){const r=S?.rows.find(r=>re.test(r.en));v[k]=sizes.map((z,i)=>{if(!r||m<0||!r.v[i]||!r.v[m])return 0;return+((val(r.v[i])-val(r.v[m]))*mul).toFixed(4)})}return v}
@@ -2031,7 +2031,7 @@ async function expFiles(only,name){const f=cur.files.find(f=>(f.rel||f.name)===p
   const bi=d.sizes.indexOf(d.sample);for(const q of g.values())q.full=q.polys[bi];
   const inch=r.pieces[0].tf.k===2.54,o={name,sample:d.sample,sizes:d.sizes,keep,inch,th:inch?'0.30':'8.00'},x=mkGraded(text,{...o,delta:ruleDelta(g,bi)});
   return{dxf:x.dxf,rul:mkRul(o,x.rules)}}
-async function expZip(only){try{const name=safe(pick.split('/').pop().replace(/\.dxf$/i,'')+' - NHAY'+(only?' - '+only:'')),x=await expFiles(only,name),z=new JSZip();z.file(name+'.dxf',x.dxf);z.file(name+'.rul',x.rul);download(await z.generateAsync({type:'blob'}),name+'.zip');toast('Đã xuất. Giải nén để DXF và RUL nằm cùng thư mục rồi mới nhập vào CAD.')}catch(e){toast(e.message,true)}}
+async function expZip(only){try{const name=safe(pick.split('/').pop().replace(/\.dxf$/i,'')+' - NHAY'+(only?' - '+only:'')),x=await expFiles(only,name),z=new JSZip();z.file(name+'.dxf',renDxf(x.dxf));z.file(name+'.rul',x.rul);download(await z.generateAsync({type:'blob'}),name+'.zip');toast('Đã xuất. Giải nén để DXF và RUL nằm cùng thư mục rồi mới nhập vào CAD.')}catch(e){toast(e.message,true)}}
 function agCard(){const d=agDraft();return`<div class="card" id="agc"><h3>Nhảy rập theo quy ước (file 1 cỡ + bảng thông số)</h3>
  <p class="muted">Mỗi ô là số chênh so với cỡ gốc (${d.cm?'cm':'inch'}), lấy sẵn từ bảng thông số và sửa được. Ghim tại giữa cổ. Thông số có chun/smock là số thành phẩm, hãy kiểm lại bước trên rập trước khi cắt.</p>
  <div class="row"><label>Các cỡ <input id="agsz" value="${esc(d.sizes.join(' '))}"></label><label>Cỡ gốc <select id="agbase">${d.sizes.map(z=>`<option ${z===d.sample?'selected':''}>${esc(z)}</option>`).join('')}</select></label><label>Đơn vị <select id="agcm"><option value="1" ${d.cm?'selected':''}>cm</option><option value="" ${d.cm?'':'selected'}>inch</option></select></label></div>
@@ -2045,12 +2045,12 @@ paneNR=function(P){paneNR0(P);if(!dxfList().length)return;
   if(!graded){P.querySelector('.note')?.remove();P.querySelector('.row').insertAdjacentHTML('afterend',agCard())}};
 document.addEventListener('click',async e=>{const t=e.target;if(!cur)return;
   if(t.id==='expall')expZip();else if(t.dataset?.exp)expZip(t.dataset.exp);
-  else if(t.id==='agrun'){const d=agDraft();try{(cur.auto||={})[pick]=d;nrPieces()}catch(x){delete cur.auto[pick];return toast(x.message,true)}await save();renderMain()}
-  else if(t.id==='agoff'){delete cur.auto[pick];await save();renderMain()}});
+  else if(t.id==='agrun'){const d=agDraft();const old=cur.auto?.[pick];try{(cur.auto||={})[pick]=d;nrPieces()}catch(x){cur.auto[pick]=old;return toast(x.message,true)}delete cur.agd?.[pick];(cur.ok||={})[pick]=new Date().toLocaleString('vi-VN');await save();renderMain();toast('Đã nhảy rập theo bước nhảy trong bảng.')}
+  else if(t.id==='agoff'){delete cur.auto[pick];delete cur.ok?.[pick];delete cur.agd?.[pick];await save();renderMain()}});
 document.addEventListener('change',async e=>{const t=e.target;if(!cur||!t.closest?.('#agc'))return;const d=structuredClone(agDraft());
   if(t.dataset.ag){const[k,i]=t.dataset.ag.split(',');(d.v[k]||=[])[+i]=val(t.value.replace(/^-/,''))*(t.value.trim()[0]==='-'?-1:1)||0}
   else{if(t.id==='agsz'){d.sizes=t.value.split(/[\s,;]+/).filter(Boolean);if(!d.sizes.includes(d.sample))d.sample=d.sizes[0]}if(t.id==='agbase')d.sample=t.value;if(t.id==='agcm')d.cm=!!t.value;d.v=agFill(d.sizes,d.sample)}
-  (cur.agd||={})[pick]=d;if(cur.auto?.[pick])cur.auto[pick]=d;await save();renderMain()});
+  (cur.agd||={})[pick]=d;await save();renderMain()});
 </script>
 <script>
 // ---------- TỰ ĐỘNG NHẢY + ĐỐI CHIẾU ----------
@@ -2072,5 +2072,38 @@ paneNR=function(P){
   if(!agGet())c.insertAdjacentHTML('afterbegin','<p class="note">'+(spec()?'Kiểm tra "Cỡ gốc" bên dưới rồi bấm nút nhảy rập.':'Bấm "Thêm thông số" để app tự nhảy.')+'</p>');
   else c.insertAdjacentHTML('beforebegin',agReport())};
 document.addEventListener('click',e=>{if(!cur)return;if(e.target.id==='agoff')(cur.autoOff||={})[pick]=true;if(e.target.id==='agrun'&&cur.autoOff)delete cur.autoOff[pick]},true);
+</script>
+<script>
+// ---------- ĐỔI TÊN CHI TIẾT (Anh/Trung -> Việt không dấu) + XÁC NHẬN NHẢY ----------
+async function readTxt(blob){const b=await blob.arrayBuffer();try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch(e){return new TextDecoder('gb18030').decode(b)}}
+const TD=Object.entries({'collar stand':'CHAN CO','front body':'THAN TRUOC','back body':'THAN SAU','pocket bag':'LOT TUI','pocket flap':'NAP TUI','waist ?band':'CAP','front':'TRUOC','back':'SAU','body':'THAN','bodice':'THAN','sleeve':'TAY','collar':'CO','neck(line)?':'CO','cuff':'BO TAY','pocket':'TUI','placket':'NEP','facing':'DAP','lining':'LOT','interlining':'MEX','fusible':'MEX','hem':'GAU','elastic':'CHUN','binding':'VIEN','piping':'VIEN','yoke':'CAU VAI','ruffle':'BEO','frill':'BEO','strap':'DAY','loop':'DIA','fly':'MOI QUAN','hood':'MU','belt':'DAI LUNG','side':'SUON','cent(er|re)':'GIUA','upper|top':'TREN','under|lower|bottom':'DUOI','left':'TRAI','right':'PHAI','outer':'NGOAI','inner':'TRONG','tie':'DAY BUOC','flap':'NAP','gusset':'DEM DAY','skirt':'VAY','pant|trouser':'QUAN','waist':'EO','shoulder':'VAI','band':'DAI','panel|piece':'',
+'前片':'THAN TRUOC','后片|後片':'THAN SAU','大身':'THAN','袖口':'BO TAY','袖':'TAY','领座|下领':'CHAN CO','领|領':'CO','口袋|袋':'TUI','袋布':'LOT TUI','袋盖':'NAP TUI','门襟|門襟':'NEP','贴|貼':'DAP','里布|里':'LOT','衬|襯':'MEX','橡筋|松紧|丈根':'CHUN','腰头|腰頭':'CAP','下摆|下擺':'GAU','帽':'MU','带|帶':'DAY','前':'TRUOC','后|後':'SAU','左':'TRAI','右':'PHAI','上':'TREN','下':'DUOI','内|內':'TRONG','外':'NGOAI','侧|側':'SUON','中':'GIUA','滚边|包边|滾邊':'VIEN','荷叶边':'BEO','裙':'VAY','裤|褲':'QUAN','过肩|育克':'CAU VAI','片':''});
+const noMark=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D');
+function viPiece(name){let s=noMark(name).replace(/（/g,'(').replace(/）/g,')');const qty=(s.match(/(?:^|[\s_(*×])[xX×*]\s?\d+/)||[''])[0].replace(/\D/g,'');if(qty)s=s.replace(/[xX×*]\s?\d+/,' ');
+  const hits=[];for(const[k,v]of TD.slice().sort((a,b)=>b[0].split('|')[0].length-a[0].split('|')[0].length)){const zh=/[^\x00-\x7f]/.test(k),re=new RegExp(zh?'(?:'+k+')':'(?<![a-z])(?:'+k+')(?:s|es)?(?![a-z])','i');let m;while((m=re.exec(s))){hits.push([m.index,v]);s=s.slice(0,m.index)+'\u0001'.repeat(m[0].length)+s.slice(m.index+m[0].length)}}
+  if(!hits.length)return noMark(name).toUpperCase().trim();
+  let t=hits.sort((a,b)=>b[0]-a[0]).map(h=>h[1]).filter(Boolean).join(' ');if(/^(TRUOC|SAU)\b/.test(t))t='THAN '+t;
+  const rest=s.replace(/\u0001/g,' ').replace(/[_\-()]+/g,' ').replace(/\s+/g,' ').trim().toUpperCase();return[t,rest,qty&&'X'+qty].filter(Boolean).join(' ')}
+const origName=n=>Object.keys(cur.ren||{}).find(k=>cur.ren[k]===n)||n;
+async function renameAll(map){const olds=[...new Set(cur.pieces.filter(p=>p.src!=='manual').map(p=>p.name))],used=new Set(),step={};
+  for(const o of olds){let n=(map[o]||o).trim(),i=2;const base=n;while(used.has(n))n=base+' '+i++;used.add(n);if(n!==o)step[o]=n}
+  const ren={...cur.ren};for(const[o,n]of Object.entries(step))ren[origName(o)]=n;cur.ren=ren;
+  cur.pieces.forEach(p=>{if(step[p.name])p.name=step[p.name]});
+  const tk={};for(const[k,v]of Object.entries(cur.tk||{})){const i=k.lastIndexOf('|'),n=k.slice(i+1);tk[k.slice(0,i+1)+(step[n]||n)]=v}cur.tk=tk;
+  await save();renderMain();toast(`Đã đổi tên ${Object.keys(step).length} chi tiết.`)}
+const parse0=Engine.parseDXF;Engine.parseDXF=(...a)=>{const r=parse0(...a);r.pieces.forEach(p=>{p.name=cur?.ren?.[p.name]||p.name});return r};
+function renDxf(dxf){if(!cur.ren)return dxf;const E=dxfEnts(dxf),map={},set=(e,c,v)=>e.a=e.a.map(a=>a[0]===c?[c,v]:a);let blk=null;
+  for(const e of E){if(e.t==='BLOCK')blk=e;else if(e.t==='ENDBLK')blk=null;else if(blk&&e.t==='TEXT'){const m=/^\s*piece name\s*:\s*(.*)$/i.exec(dg(e,1)||''),n=m&&cur.ren[m[1].trim()];if(n){set(e,1,'Piece Name: '+n);const old=dg(blk,2);map[old]=n+(/-[^-]*$/.exec(old)||[''])[0];set(blk,2,map[old])}}}
+  for(const e of E)if(e.t==='INSERT'&&map[dg(e,2)])set(e,2,map[dg(e,2)]);return dxfOut(E)}
+function renCard(){const names=[...new Set(cur.pieces.filter(p=>p.src!=='manual').map(p=>p.name))];
+  return`<details class="card" ${names.some(n=>viPiece(n)!==n)?'open':''}><summary><b>Đổi tên chi tiết sang tiếng Việt không dấu</b></summary><p class="muted">Kiểm tra cột tên mới, sửa nếu cần rồi bấm đổi tên. Từ app chưa biết được giữ nguyên.</p><div class="scroll"><table><tr><th>Tên đang dùng</th><th>Tên mới</th></tr>${names.map(n=>{const v=viPiece(n);return`<tr><td>${esc(n)}</td><td><input data-ren="${esc(n)}" value="${esc(v)}" style="width:100%;min-width:220px">${/[^\x00-\x7f]/.test(v)?'<span class="warn">Còn chữ chưa dịch</span>':''}</td></tr>`}).join('')}</table></div><button class="btn pri" id="renall">Đổi tên tất cả</button></details>`}
+const paneNR2=paneNR;
+paneNR=function(P){paneNR2(P);if(!dxfList().length)return;P.firstElementChild.insertAdjacentHTML('afterend',renCard());
+  const run=P.querySelector('#agrun');if(!run)return;run.textContent='Xác nhận và nhảy rập';
+  run.insertAdjacentHTML('afterend',' <button class="btn" id="agreset">Lấy lại số từ bảng thông số</button>');
+  const ok=cur.ok?.[pick];run.parentElement.insertAdjacentHTML('afterend',cur.agd?.[pick]?'<p class="warn">Số đã sửa chưa được áp dụng. Bấm "Xác nhận và nhảy rập".</p>':ok?`<p class="ok">Đã xác nhận và nhảy rập lúc ${esc(ok)}.</p>`:'')};
+document.addEventListener('click',async e=>{const t=e.target;if(!cur)return;
+  if(t.id==='renall'){const m={};document.querySelectorAll('[data-ren]').forEach(i=>m[i.dataset.ren]=noMark(i.value));await renameAll(m)}
+  else if(t.id==='agreset'){const d=structuredClone(agDraft());d.v=agFill(d.sizes,d.sample);(cur.agd||={})[pick]=d;await save();renderMain()}});
 </script>
 </body></html>
