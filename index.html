@@ -283,6 +283,30 @@ const Engine = (() => {
       }
       return m;
     }
+    function drawing(ents) { // đường may, đường trong, canh sợi, dấu bấm, dấu sao, ghi chú
+      const d = { sew: [], inner: [], grain: [], notch: [], star: [], text: [] };
+      for (const e of ents) {
+        let line = null;
+        if (e.type === 'LINE') line = [[e.xs[0], e.ys[0]], [+e.d[11], +e.d[21]]];
+        else if (e.type === 'POLYLINE') line = e.verts.map(v => [v.xs[0], v.ys[0]]);
+        else if (e.type === 'LWPOLYLINE') line = pts(e);
+        if (line && line.length > 1) {
+          if ((+e.d[70] & 1) === 1) line.push(line[0]);
+          if (e.layer === '14') d.sew.push(line);
+          else if (e.layer === '7') d.grain.push(line);
+          else if (e.layer === '8' || e.layer === '11') d.inner.push(line);
+        } else if (e.type === 'POINT' && e.layer === '4') {
+          const a = (+e.d[50] || 0) * Math.PI / 180, p = [e.xs[0], e.ys[0]], n = +e.d[30] || 0;
+          d.notch.push([p, [p[0] + Math.cos(a) * n, p[1] + Math.sin(a) * n]]);
+        } else if (e.type === 'POINT' && e.layer === '13') d.star.push([e.xs[0], e.ys[0]]);
+        else if (e.type === 'TEXT' || e.type === 'MTEXT') {
+          const t = String(e.d[1] || '').trim();
+          if (t && !/^#\s*-?\d+/.test(t) && !/^(piece name|size|quantity|material|category|annotation)\s*:/i.test(t)) d.text.push({ t, p: [e.xs[0], e.ys[0]] });
+        }
+      }
+      return d;
+    }
+    const mapDraw = (d, f) => ({ sew: d.sew.map(l => l.map(f)), inner: d.inner.map(l => l.map(f)), grain: d.grain.map(l => l.map(f)), notch: d.notch.map(l => l.map(f)), star: d.star.map(f), text: d.text.map(x => ({ t: x.t, p: f(x.p) })) });
     let raw = [];
     for (const b of blocks) {
       if (/^\*/.test(b.name)) continue;
@@ -291,7 +315,7 @@ const Engine = (() => {
       const all = b.ents.flatMap(e => [e, ...(e.verts || [])]);
       const info = { star: all.some(e => e.layer === '13'), notch: b.ents.filter(e => e.layer === '4').length, grain: b.ents.some(e => e.layer === '7'),
         txt: b.ents.filter(e => e.type === 'TEXT' || e.type === 'MTEXT').map(e => e.d[1] || '').join(' ').toUpperCase() };
-      raw.push({ info, ...extras(b.ents), name: m['piece name'] || b.name, size: m.size || '', material: m.material || '', qty: parseInt(m.quantity, 10) || 1, poly: o });
+      raw.push({ info, draw: drawing(b.ents), ...extras(b.ents), name: m['piece name'] || b.name, size: m.size || '', material: m.material || '', qty: parseInt(m.quantity, 10) || 1, poly: o });
     }
     if (!raw.length) { // không có block: mỗi đường kín trong model là 1 chi tiết
       const closedEnts = loose.ents.filter(e => e.type === 'LWPOLYLINE' || e.type === 'POLYLINE');
@@ -326,7 +350,18 @@ const Engine = (() => {
         if (r.mirror) p = unfold(p, cm(r.mirror[0]), cm(r.mirror[1]));
         if (Math.abs(turn) > 0.002) p = p.map(([x, y]) => [x * c - y * s, x * s + y * c]);
         const b = bbox(p);
-        out.push({ info: r.info, name: r.name, size: it.size, material: r.material, qty: r.qty, graded: !!rul, poly: simplify(p.map(q => [q[0] - b.x0, q[1] - b.y0]), 0.1) });
+        let draw = null;
+        if (r.draw && (!rul || it.size === rul.sample)) { // chỉ cỡ gốc: hình vẽ đúng như file DXF
+          const rot = ([x, y]) => Math.abs(turn) > 0.002 ? [x * c - y * s, x * s + y * c] : [x, y];
+          const fin = q => { const a = rot(q); return [a[0] - b.x0, a[1] - b.y0]; };
+          draw = mapDraw(r.draw, q => fin(cm(q)));
+          if (r.mirror) { // chi tiết mở đôi: thêm nửa đối xứng
+            const A = cm(r.mirror[0]), B = cm(r.mirror[1]), dx = B[0] - A[0], dy = B[1] - A[1], L = dx * dx + dy * dy || 1;
+            const half = mapDraw(r.draw, q => { const v = cm(q), t = ((v[0] - A[0]) * dx + (v[1] - A[1]) * dy) / L; return fin([2 * (A[0] + t * dx) - v[0], 2 * (A[1] + t * dy) - v[1]]); });
+            for (const k in draw) if (k !== 'text') draw[k] = draw[k].concat(half[k]);
+          }
+        }
+        out.push({ draw, info: r.info, name: r.name, size: it.size, material: r.material, qty: r.qty, graded: !!rul, poly: simplify(p.map(q => [q[0] - b.x0, q[1] - b.y0]), 0.1) });
       }
     }
     if (rul && !points) throw new Error('Có file RUL nhưng DXF không có điểm nhảy cỡ dạng "# n" khớp đường cắt.');
@@ -838,7 +873,7 @@ function migrate(s) { // đổi tên cũ CHÍNH/LÓT/MEX… sang mã 1/VL/M…
   s.pieces.forEach(p => p.fabric = fabList(p.fabric).join(', '));
 }
 function ensureFabric(s, name) { if (!s.fabrics.some(f => Engine.norm(f.name) === Engine.norm(name))) s.fabrics.push(newFabric(name)); }
-const PARSER = 9;
+const PARSER = 10;
 const stem = n => n.split('/').pop().replace(/\.[^.]+$/, '').trim().toLowerCase();
 async function reparse(s, unit) { // đọc lại mọi DXF (kèm RUL cùng tên) từ file đã lưu
   const ruls = s.files.filter(f => /\.rul$/i.test(f.name)), dxfs = s.files.filter(f => /\.dxf$/i.test(f.name));
@@ -859,7 +894,7 @@ async function reparse(s, unit) { // đọc lại mọi DXF (kèm RUL cùng tên
         const prev = keepEdit && old.find(o => o.src === src && o.name === p.name && o.edited);
         const v = declared(s, src, p), fabric = prev?.fabric || v.fabric, n = v.qty || qtyFromName(p.name) || p.qty;
         fabList(fabric).forEach(c => ensureFabric(s, c));
-        next.push({ info: p.info, id: uid(), src, name: p.name, size: String(size).toUpperCase(), fabric, qty: prev ? prev.qty : n, pair: prev ? prev.pair : v.pair ?? n % 2 === 0, edited: !!prev, graded: p.graded, poly: p.poly });
+        next.push({ draw: p.draw, info: p.info, id: uid(), src, name: p.name, size: String(size).toUpperCase(), fabric, qty: prev ? prev.qty : n, pair: prev ? prev.pair : v.pair ?? n % 2 === 0, edited: !!prev, graded: p.graded, poly: p.poly });
       }
       f.err = ''; f.sample = r.sample;
       f.info = `${r.count} chi tiết · ` + (r.sizes ? `nhảy cỡ theo ${rulF.name}: ${r.sizes.join(' ')} (cỡ gốc ${r.sample})` : `cỡ: ${[...new Set(r.pieces.map(p => p.size || '?'))].join(' ')} · không có file RUL cùng tên`) +
@@ -1272,7 +1307,7 @@ document.addEventListener('click', async e => {
   else if (d.rmfab) { if (!confirm('Xoá loại vải này?')) return; cur.fabrics.splice(+d.rmfab, 1); cur.result = null; }
   else if (d.rmpc) { const k = groupKey(cur.pieces[+d.rmpc]); cur.pieces = cur.pieces.filter(p => groupKey(p) !== k); stale(); }
   else if (d.run) return compute(cur.fabrics[+d.run].name);
-    else if (d.rot) { const k = groupKey(cur.pieces[+d.rot]); cur.pieces.filter(p => groupKey(p) === k).forEach(p => { const b = Engine.bbox(p.poly); p.poly = p.poly.map(([x, y]) => [b.h - (y - b.y0), x - b.x0]); }); stale(); }
+    else if (d.rot) { const k = groupKey(cur.pieces[+d.rot]); cur.pieces.filter(p => groupKey(p) === k).forEach(p => { const b = Engine.bbox(p.poly); const f = ([x, y]) => [b.h - (y - b.y0), x - b.x0]; p.poly = p.poly.map(f); const d = p.draw; if (d) { for (const n of ['sew', 'inner', 'grain', 'notch']) d[n] = d[n].map(l => l.map(f)); d.star = d.star.map(f); d.text = d.text.map(x => ({ t: x.t, p: f(x.p) })); } }); stale(); }
   else switch (d.act) {
     case 'folder': return pickFolder();
     case 'stylefolder': return pickStyleFolder();
@@ -1575,16 +1610,67 @@ function paneTK(P){if(!dxfList().length){P.innerHTML='<p class="muted">Chưa có
   const sel=srcSelect(),B=blocksOf(tkRows(pick));
   P.innerHTML=`<div class="row">${sel}<label><input type="checkbox" id="tkok" ${cur.tkok?.[pick]?'checked':''}> Đã kiểm tra cột Chi tiết đánh số</label><button class="btn pri" id="tkx">Xuất Excel TKCT</button></div>
   <p class="note">Chưa tick xác nhận thì cột F để trống khi xuất. Chun, mex, dựng, bông để trống cột F. Mấu số app không tự nhận được, hãy chọn "Đánh số" bằng tay.</p><div class="scroll"><table><tr><th>TT</th><th>Tên chi tiết</th><th>Ký hiệu</th><th>Số lượng</th><th>Chi tiết đánh số</th><th>Ghi chú</th><th>Ghi chú 2</th></tr>
-  ${B.map(b=>`<tr class="tot"><td></td><td>${esc(b.title)} · TỔNG</td><td></td><td class="n">${b.l.reduce((a,r)=>a+r.qty,0)}</td><td colspan="3"></td></tr>`+b.l.map((r,i)=>`<tr><td>${i+1}</td><td>${esc(r.name)}</td><td>${esc(r.code)}</td><td class="n">${r.qty}${r.qty!==r.p.qty?`<div class="warn">variant: ${r.p.qty}</div>`:''}</td><td>${r.blank?'':`<select data-tkf="${esc(r.name)}">${['Đánh số','Bổ giấy','ĐÁNH DẤU MP'].map(v=>`<option ${v===r.f?'selected':''}>${v}</option>`).join('')}</select>`}</td><td>${r.gc}</td><td>${r.h}</td></tr>`).join('')).join('')}</table></div>`}
-function sketch(B){const W=920,cell=150,per=6;let y=10;const H=B.reduce((a,b)=>a+Math.ceil(b.l.length/per)*170+40,10);
-  const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);
-  B.forEach((b,bi)=>{const h=Math.ceil(b.l.length/per)*170+20;x.strokeStyle=x.fillStyle=b.color;x.lineWidth=2;x.strokeRect(6,y+8,W-12,h);x.font='bold 15px Times New Roman';
-    const t=`${bi+1}. ${b.title} (${b.en.toUpperCase()})`;x.fillStyle='#fff';x.fillRect(16,y,x.measureText(t).width+8,18);x.fillStyle=b.color;x.fillText(t,20,y+13);
-    b.l.forEach((r,i)=>{const q=r.p.poly.map(([u,v])=>[v,-u]),bb=Engine.bbox(q),k=Math.min(130/bb.w,130/bb.h),ox=10+(i%per)*cell+(cell-bb.w*k)/2,oy=y+28+Math.floor(i/per)*170;
-      x.beginPath();q.forEach(([u,v],j)=>x[j?'lineTo':'moveTo'](ox+(u-bb.x0)*k,oy+(v-bb.y0)*k));x.closePath();x.stroke();
-      x.fillStyle='#000';x.font='12px Times New Roman';x.textAlign='center';x.fillText(r.name,10+(i%per)*cell+cell/2,oy+148);
-      const bg=/BO GIAY\s*\w*/.exec(r.p.info?.txt||'');if(bg){x.fillStyle='#900';x.fillText(bg[0],10+(i%per)*cell+cell/2,oy+65)}x.textAlign='left'});y+=h+20});
-  return{url:c.toDataURL(),w:W,h:H}}
+  ${B.map(b=>`<tr class="tot"><td></td><td>${esc(b.title)} · TỔNG</td><td></td><td class="n">${b.l.reduce((a,r)=>a+r.qty,0)}</td><td colspan="3"></td></tr>`+b.l.map((r,i)=>`<tr><td>${i+1}</td><td>${esc(r.name)}</td><td>${esc(r.code)}</td><td class="n">${r.qty}${r.qty!==r.p.qty?`<div class="warn">variant: ${r.p.qty}</div>`:''}</td><td>${r.blank?'':`<select data-tkf="${esc(r.name)}">${['Đánh số','Bổ giấy','ĐÁNH DẤU MP'].map(v=>`<option ${v===r.f?'selected':''}>${v}</option>`).join('')}</select>`}</td><td>${r.gc}</td><td>${r.h}</td></tr>`).join('')).join('')}</table></div>
+  <div class="card"><h3>Xem trước sheet VTDS</h3><p class="muted">Chi tiết nào đứng chưa đúng chiều thì bấm xoay (mỗi lần 45°), canh sợi xoay theo.</p><div class="row">${[...new Set(B.flatMap(b=>b.l.map(r=>r.name)))].map(n=>`<button class="btn sm" data-vrot="${esc(n)}">⟳ ${esc(n)}</button>`).join('')}</div><img alt="Sơ đồ chi tiết" style="width:100%;border:1px solid var(--line)" src="${sketch(B,pick).url}"></div>`}
+// góc xoay (rad) để hiển thị; poly gốc: canh sợi nằm ngang (trục x)
+function viewAngle(poly){
+  const bb=Engine.bbox(poly),D=Math.PI/180;
+  if(bb.w/bb.h>4)return 0;               // chun, cạp, nẹp: để nằm ngang
+  if(bb.h/bb.w>4)return 90*D;
+  const P=[];poly.forEach((a,i)=>{const b=poly[(i+1)%poly.length],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/1.5));for(let k=0;k<n;k++)P.push([a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n])});
+  const cx=P.reduce((s,p)=>s+p[0],0)/P.length,cy=P.reduce((s,p)=>s+p[1],0)/P.length;
+  const err=deg=>{const c=Math.cos(2*deg*D),s=Math.sin(2*deg*D);let t=0;for(const [x,y] of P){const u=x-cx,v=y-cy,mx=c*u+s*v+cx,my=s*u-c*v+cy;let m=1e18;for(const q of P){const d=(q[0]-mx)**2+(q[1]-my)**2;if(d<m)m=d}t+=Math.sqrt(m)}return t/P.length};
+  let best=0,be=1e18;for(let a=0;a<180;a+=2){const e=err(a);if(e<be){be=e;best=a}}
+  const rel=Math.min(best,180-best),size=Math.hypot(bb.w,bb.h);
+  if(rel<30||rel>60||be>size*.03)return 90*D;   // canh thẳng: dựng theo canh sợi
+  // thiên canh: dựng trục đối xứng thẳng đứng, đầu hẹp (cạp) lên trên
+  let r=(90-best)*D;const Q=P.map(([x,y])=>[x*Math.cos(r)-y*Math.sin(r),x*Math.sin(r)+y*Math.cos(r)]),q=Engine.bbox(Q);
+  const width=(lo,hi)=>{const X=Q.filter(p=>p[1]>=q.y0+q.h*lo&&p[1]<=q.y0+q.h*hi).map(p=>p[0]);return X.length?Math.max(...X)-Math.min(...X):0};
+  if(width(.85,1)>width(0,.15))r+=Math.PI;
+  return r}
+function sketch(B,src){
+  const F="'Times New Roman',serif",W=1120,PAD=10,GAP=28;
+  const items=B.map(b=>b.l.map(r=>{const rot=viewAngle(r.p.poly)+(((cur.tk||{})[src+'|'+r.name]||{}).rot||0)*Math.PI/180,c=Math.cos(rot),s=Math.sin(rot);
+    const f=([x,y])=>[x*c-y*s,x*s+y*c],bb=Engine.bbox(r.p.poly.map(f));return{r,f,bb}}));
+  const side=B.length>1,mainW=side?700:W-2*PAD,sideW=W-mainW-3*PAD,colW=i=>!side||i===0?mainW:sideW;
+  let k=6;items.forEach((l,i)=>l.forEach(it=>{k=Math.min(k,(colW(i)-40)/it.bb.w,420/it.bb.h)}));
+  // hai chi tiết lớn nhất của mỗi khung đứng cạnh nhau như mẫu M2019
+  items.forEach((l,i)=>{const t=l.map(it=>it.bb.w).sort((a,b)=>b-a).slice(0,2);if(t.length===2&&t[1]>t[0]*.6)k=Math.min(k,(colW(i)-60-GAP)/(t[0]+t[1]))});
+  const boxes=items.map((l,i)=>{const max=colW(i)-20,rows=[];let row=[],w=0;
+    l.forEach(it=>{const iw=Math.max(it.bb.w*k,150);if(row.length&&w+GAP+iw>max){rows.push({row,w});row=[];w=0}w+=(row.length?GAP:0)+iw;row.push({...it,iw})});if(row.length)rows.push({row,w});
+    rows.forEach(o=>o.h=Math.max(...o.row.map(it=>it.bb.h*k))+40);return{rows,h:40+rows.reduce((a,o)=>a+o.h,0)}});
+  const rightH=boxes.slice(1).reduce((a,b)=>a+b.h+PAD,-PAD),H=Math.ceil(Math.max(boxes[0]?.h||0,rightH)+2*PAD);
+  if(boxes.length){boxes[0].h=H-2*PAD;if(side)boxes[boxes.length-1].h+=boxes[0].h-Math.max(rightH,0)}
+  const S=2,cv=document.createElement('canvas');cv.width=W*S;cv.height=H*S;const x=cv.getContext('2d');x.scale(S,S);x.fillStyle='#fff';x.fillRect(0,0,W,H);x.lineJoin='round';
+  let ry=PAD;
+  boxes.forEach((bx,i)=>{const b=B[i],X=!side||i===0?PAD:mainW+2*PAD,Y=i===0?PAD:ry;if(i)ry+=bx.h+PAD;
+    x.strokeStyle=b.color;x.lineWidth=2.5;x.strokeRect(X,Y,colW(i),bx.h);x.fillStyle=b.color;x.font='bold 15px '+F;x.textAlign='left';x.fillText(`${i+1}. ${b.title} (${b.en.toUpperCase()})`,X+10,Y+20);
+    let y=Y+32+Math.max(0,(bx.h-40-bx.rows.reduce((a,o)=>a+o.h,0))/2);
+    bx.rows.forEach(o=>{let px=X+(colW(i)-o.w)/2;const gh=o.h-40;
+      o.row.forEach(it=>{const {r,f,bb}=it,ox=px+(it.iw-bb.w*k)/2,oy=y+(gh-bb.h*k)/2;drawPiece(x,r.p,b.color,f,q=>{const a=f(q);return[ox+(a[0]-bb.x0)*k,oy+(bb.y0+bb.h-a[1])*k]},k);
+        x.fillStyle='#000';x.font='bold 12px '+F;x.textAlign='center';x.fillText(r.name,px+it.iw/2,y+gh+20);px+=it.iw+GAP});y+=o.h})});
+  return{url:cv.toDataURL('image/png'),w:W,h:H}}
+function drawPiece(x,p,color,rot,T,k){
+  const F="'Times New Roman',serif",d=p.draw||{sew:[],inner:[],grain:[],notch:[],star:[],text:[]};
+  const path=l=>{x.beginPath();l.forEach((q,i)=>{const a=T(q);x[i?'lineTo':'moveTo'](a[0],a[1])})};
+  path(p.poly);x.closePath();x.globalAlpha=.1;x.fillStyle=color;x.fill();x.globalAlpha=1;x.strokeStyle=color;x.lineWidth=2;x.stroke();
+  x.lineWidth=.8;x.strokeStyle='#555';x.setLineDash([4,3]);d.sew.forEach(l=>{path(l);x.stroke()});x.setLineDash([]);
+  x.strokeStyle='#999';d.inner.forEach(l=>{path(l);x.stroke()});
+  x.strokeStyle='#000';x.lineWidth=1.4;d.notch.forEach(l=>{path(l);x.stroke()});
+  // canh sợi: xanh, đúng hướng so với chi tiết
+  let G=d.grain;if(!G.length&&p.info?.grain){const b=Engine.bbox(p.poly);G=[[[b.x0+b.w*.25,b.y0+b.h/2],[b.x0+b.w*.75,b.y0+b.h/2]]]}
+  x.strokeStyle=x.fillStyle='#00a651';x.lineWidth=2.2;
+  G.forEach(l=>{path(l);x.stroke();const a=T(l[0]),b=T(l[l.length-1]),an=Math.atan2(b[1]-a[1],b[0]-a[0]);
+    [[b,an],[a,an+Math.PI]].forEach(([q,u])=>{x.beginPath();x.moveTo(q[0],q[1]);x.lineTo(q[0]-9*Math.cos(u-.4),q[1]-9*Math.sin(u-.4));x.lineTo(q[0]-9*Math.cos(u+.4),q[1]-9*Math.sin(u+.4));x.closePath();x.fill()})});
+  // ghi chú (CMT)
+  x.textAlign='center';
+  d.text.forEach(t=>{let [u,v]=T(t.p),an=0;const onGrain=G[0]&&Math.hypot(t.p[0]-G[0][0][0],t.p[1]-G[0][0][1])<.5;
+    if(onGrain){const a=T(G[0][0]),b=T(G[0][G[0].length-1]);u=(a[0]+b[0])/2;v=(a[1]+b[1])/2;an=Math.atan2(b[1]-a[1],b[0]-a[0]);if(an>Math.PI/2)an-=Math.PI;if(an<-Math.PI/2)an+=Math.PI}
+    x.save();x.translate(u,v);x.rotate(an);x.font=(onGrain?'10px ':'bold 12px ')+F;x.fillStyle=onGrain?'#00713a':'#900000';if(!onGrain){x.lineWidth=3;x.strokeStyle='#fff';x.strokeText(t.t,0,4)}x.fillText(t.t,0,onGrain?-4:4);x.restore()});
+  // dấu sao: các điểm cách nhau dưới 2 cm gộp làm một
+  const stars=[];d.star.forEach(q=>{if(!stars.some(s=>Math.hypot(s[0]-q[0],s[1]-q[1])<2))stars.push(q)});
+  stars.forEach(q=>{const [u,v]=T(q);x.beginPath();for(let i=0;i<16;i++){const r=i%2?4:10,a=i*Math.PI/8;x[i?'lineTo':'moveTo'](u+r*Math.cos(a),v+r*Math.sin(a))}x.closePath();x.fillStyle='#b00000';x.fill()});
+}
 async function exportTK(){if(!window.ExcelJS)return toast('Chưa tải được thư viện Excel (cần mạng).',true);
   const rows=tkRows(pick),B=blocksOf(rows),ok=cur.tkok?.[pick],code=pick.split('/').pop().replace(/\.dxf$/i,'');
   const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('TKCT',{pageSetup:{paperSize:9,orientation:'portrait',fitToPage:true,fitToWidth:1,fitToHeight:0}});
@@ -1594,7 +1680,7 @@ async function exportTK(){if(!window.ExcelJS)return toast('Chưa tải được 
   B.forEach(b=>{const first=n+2,last=n+1+b.l.length;put(T.tot,{1:b.title,2:'TỔNG',4:`=SUM(E${first}:E${last})`});for(let i=1;i<=8;i++){const c=ws.getRow(n).getCell(i);c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFFFF00'}};c.font={...c.font,bold:true}}
     b.l.forEach((r,i)=>put(T.line,{0:i+1,1:`${b.title}\n(${b.en})`,2:r.name,3:r.code,4:r.qty,5:ok?r.f:'',6:r.gc,7:r.h}));if(last>first)ws.mergeCells(first,2,last,2)});
   const f=n+1;T.foot.forEach(r=>put(r));T.mf.forEach(([a,b,c,d])=>ws.mergeCells(f+b,a,f+d,c));
-  const v=wb.addWorksheet('VTDS'),img=sketch(B);v.getCell('A1').value=`SƠ ĐỒ / HÌNH ẢNH CHI TIẾT (CÂN ĐỐI HƯỚNG LÊN) - MÃ HÀNG: ${code} | SIZE MẪU: ${rows[0]?.p.size} | TỞ VẢI: 24H`;v.getCell('A1').font={name:'Times New Roman',bold:true,size:14};
+  const v=wb.addWorksheet('VTDS',{pageSetup:{paperSize:9,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:1}}),img=sketch(B,pick);v.getCell('A1').value=`SƠ ĐỒ / HÌNH ẢNH CHI TIẾT - MÃ HÀNG: ${code}${cur.customer?' | KHÁCH HÀNG: '+cur.customer:''} | SIZE MẪU: ${rows[0]?.p.size} | TỞ VẢI: 24H`;v.getCell('A1').font={name:'Times New Roman',bold:true,size:14};
   v.addImage(wb.addImage({base64:img.url,extension:'png'}),{tl:{col:1,row:3},ext:{width:img.w,height:img.h}});
   download(new Blob([await wb.xlsx.writeBuffer()]),safe(`TKCT - ${code}.xlsx`))}
 // ---------- KHỚP ĐƯỜNG MAY ----------
@@ -1800,11 +1886,11 @@ async function exportKR(){if(!window.ExcelJS)return toast('Chưa tải được 
    const e=sheet('5_Ten_chi_tiet','DANH SÁCH CHI TIẾT',[8,34,8,22,10,12,14,90],KH);krRows().forEach(r=>add(e,r,10));
   const f=sheet('6_Ghi_chu','GHI CHÚ VÀ GIẢ ĐỊNH',[130],['Nội dung']);[...INFO.map(k=>k+': '+(cur.info?.[k]||'')),...(cur.krnote||'').split('\n')].forEach(x=>add(f,[x],10));
   download(new Blob([await wb.xlsx.writeBuffer()]),safe(`${no}_BAO_CAO_KIEM_TRA_NHAY_SIZE.xlsx`))}
-document.addEventListener('click',e=>{if(e.target.id==='tkx')exportTK();if(e.target.id==='krx')exportKR()});
+document.addEventListener('click',async e=>{const vr=e.target.dataset?.vrot;if(vr){const o=((cur.tk||={})[pick+'|'+vr]||={});o.rot=((o.rot||0)+45)%360;await save();renderMain();return}if(e.target.id==='tkx')exportTK();if(e.target.id==='krx')exportKR()});
 document.addEventListener('change',async e=>{const t=e.target,d=t.dataset;if(!cur)return;
   if(t.id==='apikey'){apiKey=t.value.trim();return}
   if(t.id==='specfile'){const f=t.files[0];if(!f)return;try{await(/\.pdf$/i.test(f.name)?(await readPdfSpec(f)||await readPDF(f)):readSpec(f))}catch(err){toast('Không đọc được: '+err.message,true)}}
-  else if(t.id==='krnote')cur.krnote=t.value;else if(t.id==='pick')pick=t.value;else if(t.id==='tkok')(cur.tkok||={})[pick]=t.checked;else if(d.tkf){(cur.tk||={})[pick+'|'+d.tkf]={f:t.value};(cur.tkok||={})[pick]=false}
+  else if(t.id==='krnote')cur.krnote=t.value;else if(t.id==='pick')pick=t.value;else if(t.id==='tkok')(cur.tkok||={})[pick]=t.checked;else if(d.tkf){((cur.tk||={})[pick+'|'+d.tkf]||={}).f=t.value;(cur.tkok||={})[pick]=false}
   else if(d.info)(cur.info||={})[d.info]=t.value;else if(d.meas)(cur.meas||={})[styleNo()+'|'+d.meas]=t.value;else return;
   await save();renderMain()});
 </script>
