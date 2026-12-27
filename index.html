@@ -29,6 +29,7 @@ th,td{border:1px solid var(--line);padding:5px 8px;text-align:left}th{background
 .drop{display:flex;flex-direction:column;align-items:center;gap:4px;border:2px dashed #9fb3d1;border-radius:10px;padding:24px;cursor:pointer;background:var(--card);text-align:center}
 .drop.over{background:#e6eef9}.note{background:#fff8e1;border:1px solid #f0dfa0;border-radius:8px;padding:8px 12px}
 .warn{color:var(--bad)}.ok{color:var(--ok)}
+#busy #live,#busy #live div{background:none;padding:0;text-align:left}#live:not(:empty){width:min(1100px,86vw);max-height:68vh;overflow:auto}#live svg.marker{min-width:0;max-height:30vh}
 svg.pc{width:90px;height:60px}svg.pc polygon{fill:#1f4e8c14;stroke:var(--pri);vector-effect:non-scaling-stroke}
 svg.marker{width:100%;min-width:640px;max-height:420px;margin-top:6px}svg.marker .bed{fill:#fafafa;stroke:#888;vector-effect:non-scaling-stroke}
 svg.marker polygon{fill:#c9d9f0;stroke:#1f4e8c;stroke-width:1;vector-effect:non-scaling-stroke}svg.marker text{font-size:6px;text-anchor:middle;dominant-baseline:middle;fill:#123}
@@ -55,7 +56,7 @@ dialog{border:0;border-radius:12px;padding:18px;width:min(420px,94vw);box-shadow
 <label>Năm<input id="d_year" type="number" min="2027"></label><label>Tháng<input id="d_month" type="number" min="1" max="12"></label>
 <label>Khách hàng<input id="d_cus" list="cuslist"></label><datalist id="cuslist"></datalist><label>Mã hàng<input id="d_code"></label><label>Mô tả<input id="d_desc"></label>
 <div class="row"><button class="btn pri" type="submit">Lưu</button><button class="btn" type="button" data-act="cancel">Huỷ</button></div></form></dialog>
-<div id="busy" hidden><div><b id="busytitle">Đang tính tác nghiệp cắt…</b><div id="busytext" class="muted"></div></div></div><div id="toasts"></div>
+<div id="busy" hidden><div><b id="busytitle">Đang tính tác nghiệp cắt…</b><div id="busytext" class="muted"></div><section id="live"></section><button class="btn danger" id="stoprun" hidden>■ Dừng chạy (giữ sơ đồ tốt nhất)</button></div></div><div id="toasts"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
@@ -440,6 +441,7 @@ const Engine = (() => {
   }
 
   // thử nhiều thứ tự xếp trong thời gian cho phép, giữ sơ đồ ngắn nhất
+  const ctl = { stop: false };
   async function optimize(items, width, res, gap, seconds, tick) {
     const cache = new Map(), t0 = Date.now(), side = p => bbox(p.orients[0]);
     let best = null, bo = null, left = false, n = 0;
@@ -452,14 +454,16 @@ const Engine = (() => {
       for (const l of [false, true]) {
         const r = run(items.slice().sort((a, b) => key(b) - key(a)), l);
         if (r.error) return r;
+        tick && tick(best, n, r);
+        if (ctl.stop) return best;
         await new Promise(z => setTimeout(z, 0));
       }
     let seed = 7; const rnd = m => (seed = (seed * 48271) % 2147483647) % m;
-    while (Date.now() - t0 < seconds * 1000 && items.length > 2) {
+    while (!ctl.stop && Date.now() - t0 < seconds * 1000 && items.length > 2) {
       const o = bo.slice();
       for (let k = rnd(3); k >= 0; k--) { const [x] = o.splice(rnd(o.length), 1); o.splice(rnd(o.length + 1), 0, x); }
-      run(o, rnd(10) ? left : !left);
-      tick && tick(best, n);
+      const t = run(o, rnd(10) ? left : !left);
+      tick && tick(best, n, t);
       await new Promise(z => setTimeout(z, 0));
     }
     return best;
@@ -532,7 +536,7 @@ const Engine = (() => {
     });
     return sizes.map(s => m[norm(s)] || norm(s));
   }
-  async function computeFabric(f, pieces, sizes, colors, progress, seconds = 0) {
+  async function computeFabric(f, pieces, sizes, colors, progress, seconds = 0, redo) {
     const mine = pieces.filter(p => String(p.fabric).split(/[,+;]/).some(x => norm(x) === norm(f.name)) && p.qty > 0);
     if (!mine.length) return { fabric: f, error: 'Chưa gán chi tiết nào cho loại vải này.' };
     const usable = f.width - 2 * f.edge, sx = 1 / (1 - f.shrinkL / 100), sy = 1 / (1 - f.shrinkW / 100);
@@ -564,6 +568,23 @@ const Engine = (() => {
       });
       bySize.push(items);
     }
+    const improve = async (res0, idx) => {
+      for (const i of idx) {
+        if (ctl.stop) break;
+        const row = res0.rows[i], items = []; row.ratio.forEach((r, k) => { for (let j = 0; j < r; j++) items.push(...bySize[k]); });
+        const nk = await optimize(items, usable, Math.max(0.25, usable / 600), f.gap, seconds, (b, n, t) => progress && progress(`${f.name}: sơ đồ ${i + 1}/${res0.rows.length} · thử ${n} cách · tốt nhất ${(b.eff * 100).toFixed(1)}%`, b, t, usable));
+        if (!nk.error && nk.length / 100 < row.len) { row.len = nk.length / 100; row.eff = nk.eff; row.placed = nk.placed; row.meters = row.total * (row.len + f.endLoss / 100) * (1 + f.waste / 100); }
+      }
+    };
+    if (redo) {
+      if (redo.res.sizes.join() !== G.join()) return redo.res;
+      const r = redo.res; await improve(r, redo.idx);
+      r.meters = sum(r.rows.map(x => x.meters)); r.perPc = r.meters / r.pieces;
+      r.colorM = r.rowNames.map((_, c) => sum(r.rows.map(x => x.plies[c] * (x.len + f.endLoss / 100) * (1 + f.waste / 100))));
+      r.eff = sum(r.rows.map(x => x.eff * x.len * x.total)) / sum(r.rows.map(x => x.len * x.total));
+      r.overLen = r.rows.filter(x => x.len > f.maxLen + 0.001).length;
+      return r;
+    }
     const area = bySize.map(it => sum(it.map(x => x.area)));
     const counts = bySize.map(it => it.length);
     const bigW = sum(area) / area.length;
@@ -578,7 +599,8 @@ const Engine = (() => {
         const items = []; ratio.forEach((r, s) => { for (let i = 0; i < r; i++) items.push(...bySize[s]); });
         progress && progress(`${f.name}: đang giác sơ đồ ${ratioText(ratio, G)}`);
         await new Promise(r => setTimeout(r, 0));
-        cache.set(k, nest(items, usable, res, f.gap));
+        const m = nest(items, usable, res, f.gap); cache.set(k, m);
+        if (!m.error) progress && progress(`${f.name}: đang giác sơ đồ ${ratioText(ratio, G)}`, null, m, usable);
       }
       return cache.get(k);
     };
@@ -591,7 +613,7 @@ const Engine = (() => {
       const plan = planCut(qty, mp, f.maxPlies, alpha);
       const sig = plan.map(m => m.ratio.join('') + ':' + m.plies.join(',')).sort().join(';');
       if (tried.has(sig)) continue; tried.add(sig);
-      if (options.length >= 5) break;
+      if (options.length >= 5 || (ctl.stop && options.length)) break;
       const rows = []; let bad = null, fabricM = 0;
       for (const m of plan) {
         const nk = await marker(m.ratio);
@@ -613,13 +635,11 @@ const Engine = (() => {
     }
     const best = options.sort((a, b) => b.fits - a.fits || a.cost - b.cost)[0];
     best.rows.sort((a, b) => b.total - a.total);
-    if (seconds > 0) for (const [i, row] of best.rows.entries()) { // giác kỹ lại các sơ đồ được chọn
-      const items = []; row.ratio.forEach((r, k) => { for (let j = 0; j < r; j++) items.push(...bySize[k]); });
-      const nk = await optimize(items, usable, Math.max(0.25, usable / 600), f.gap, seconds, (b, n) => progress && progress(`${f.name}: sơ đồ ${i + 1}/${best.rows.length} · thử ${n} cách · hiệu suất ${(b.eff * 100).toFixed(1)}%`));
-      if (!nk.error && nk.length / 100 < row.len) {
-        row.len = nk.length / 100; row.eff = nk.eff; row.placed = nk.placed;
-        const m = row.total * (row.len + f.endLoss / 100) * (1 + f.waste / 100); best.fabricM += m - row.meters; row.meters = m;
-      }
+    if (seconds > 0) {
+      const tmp = { rows: best.rows };
+      const before = sum(best.rows.map(r => r.meters));
+      await improve(tmp, best.rows.map((_, i) => i));
+      best.fabricM += sum(best.rows.map(r => r.meters)) - before;
     }
     const colorM = rowNames.map((_, c) => sum(best.rows.map(r => r.plies[c] * (r.len + f.endLoss / 100) * (1 + f.waste / 100))));
     const colorQty = qty.map((r, c) => sum(r));
@@ -634,7 +654,7 @@ const Engine = (() => {
   }
   const ratioText = (r, sizes) => r.map((k, i) => k ? `${sizes[i]}×${k}` : '').filter(Boolean).join(' ');
 
-  return { optimize, parseDXF, parseRUL, polyArea, bbox, rect, nest, planCut, computeFabric, ratioText, norm };
+  return { ctl, optimize, parseDXF, parseRUL, polyArea, bbox, rect, nest, planCut, computeFabric, ratioText, norm };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;
 
@@ -742,8 +762,7 @@ function paneFiles(P) {
   <div class="row"><label>Đơn vị DXF <select id="unit"><option value="">Tự nhận</option><option value="mm">mm</option><option value="cm">cm</option><option value="inch">inch</option></select></label>
   <button class="btn" data-act="tpl">Tải file Excel sản lượng mẫu</button></div>
   <div class="scroll"><table><tr><th>Tên file</th><th>Loại</th><th>Dung lượng</th><th></th></tr>
-  ${cur.files.map(f => `<tr><td>${esc(f.name)}</td><td>${esc(f.kind)}</td><td class="n">${fmt(f.size / 1024, 0)} KB</td><td class="r"><button class="btn sm" data-dl="${f.id}">Tải về</button> <button class="btn sm danger" data-rmfile="${f.id}">Xoá</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Chưa có file.</td></tr>'}</table></div>
-  <p class="note"><b>Mẫu Lectra .MDL:</b> đây là định dạng đóng của Lectra, app chỉ lưu và cho tải lại, không đọc được hình chi tiết. Để tính sơ đồ, trong Modaris hãy xuất DXF (AAMA hoặc ASTM) của đủ các cỡ rồi tải lên đây.</p>`;
+  ${cur.files.map(f => `<tr><td>${esc(f.name)}</td><td>${esc(f.kind)}</td><td class="n">${fmt(f.size / 1024, 0)} KB</td><td class="r"><button class="btn sm" data-dl="${f.id}">Tải về</button> <button class="btn sm danger" data-rmfile="${f.id}">Xoá</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Chưa có file.</td></tr>'}</table></div>`;
   const up = $('#up'), drop = $('#drop');
   up.onchange = () => addFiles([...up.files]);
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
@@ -789,7 +808,8 @@ const VARIANTS = { '327214_-_sx': {
   'CO DAI X1': ['1', 1, 0], 'NEP X2 ( EP MEX )': ['1', 2, 1], 'CHUN CO': ['C', 1, 0], 'CHUN TAY': ['C', 1, 0] } };
 function declared(s, src, p) {
   const k = bare(p.name), v = (s.variant || {})[k]; if (v && v.fabric) return v;
-  const b = (VARIANTS[stem(src)] || {})[k]; if (b) return { fabric: b[0], qty: b[1], pair: !!b[2] };
+  const no = (stem(src).match(/\d{6}/) || [])[0]; // khớp theo số mã hàng, không phụ thuộc cách đặt tên file
+  const b = (VARIANTS[stem(src)] || VARIANTS[Object.keys(VARIANTS).find(x => no && x.startsWith(no))] || {})[k]; if (b) return { fabric: b[0], qty: b[1], pair: !!b[2] };
   return { fabric: String(p.material || '').trim().toUpperCase() };
 }
 // Bảng variant dán vào: đọc theo tiêu đề Piece name, DH, DV, Tot.Nb.Pce, fabric
@@ -833,7 +853,7 @@ async function reparse(s, unit) { // đọc lại mọi DXF (kèm RUL cùng tên
         let size = p.size;
         if (!p.graded && !size) { const m = /[_\- ](XXS|XS|S|M|L|XL|XXL|XXXL|[1-6]XL?|\d{2,3})\.dxf$/i.exec(f.name); size = m ? m[1].toUpperCase() : '*'; }
         const prev = keepEdit && old.find(o => o.src === src && o.name === p.name && o.edited);
-        const v = declared(s, src, p), fabric = prev ? prev.fabric : v.fabric, n = v.qty || qtyFromName(p.name) || p.qty;
+        const v = declared(s, src, p), fabric = prev?.fabric || v.fabric, n = v.qty || qtyFromName(p.name) || p.qty;
         fabList(fabric).forEach(c => ensureFabric(s, c));
         next.push({ info: p.info, id: uid(), src, name: p.name, size: String(size).toUpperCase(), fabric, qty: prev ? prev.qty : n, pair: prev ? prev.pair : v.pair ?? n % 2 === 0, edited: !!prev, graded: p.graded, poly: p.poly });
       }
@@ -1022,17 +1042,52 @@ async function compute(only) {
   if (!s.fabrics.length || !s.pieces.length) return toast('Cần có loại vải và chi tiết rập.', true);
   const ungraded = ungradedDXF(s);
   if (ungraded.length) { s.result = null; await DB.put('styles', s); refresh(); return toast(`Chưa tính được: ${ungraded.join(', ')} đi kèm file .RUL nhưng chưa nhảy được cỡ (xem lỗi ở tab Mẫu rập). Tính lúc này định mức sẽ sai.`, true); }
-  const busy = $('#busy'); busy.hidden = false;
+  const busy = liveStart();
   try {
     const out = [];
-    for (const f of s.fabrics.filter(f => !only || f.name === only)) out.push(await Engine.computeFabric(f, s.pieces, s.sizes, s.colors, m => $('#busytext').textContent = m, s.optSec ?? 20));
+    for (const f of s.fabrics.filter(f => !only || f.name === only)) out.push(await Engine.computeFabric(f, s.pieces, s.sizes, s.colors, liveShow, s.optSec ?? 20));
     const keep = only && s.result ? s.result.fabrics.filter(r => r.fabric.name !== only).map(r => ({ ...r, old: r.old || !!s.result.stale })) : [];
     const order = r => s.fabrics.findIndex(f => f.name === r.fabric.name);
     s.result = { at: Date.now(), fabrics: keep.concat(out).filter(r => order(r) >= 0).sort((a, b) => order(a) - order(b)), stale: false };
     await DB.put('styles', s);
   } catch (e) { console.error(e); toast('Lỗi khi tính: ' + e.message, true); }
-  busy.hidden = true; refresh();
+  liveEnd(); refresh();
 }
+let liveAt = 0;
+function liveStart() { Engine.ctl.stop = false; liveAt = 0; $('#live').innerHTML = ''; $('#stoprun').hidden = false; $('#busy').hidden = false; }
+function liveEnd() { $('#live').innerHTML = ''; $('#stoprun').hidden = true; $('#busy').hidden = true; }
+function liveShow(msg, best, trial, width) { // hình vị trí chi tiết trong lúc đang chạy
+  if (!Engine.ctl.stop) $('#busytext').textContent = msg;
+  if (Date.now() - liveAt < 150 || !trial || trial.error) return;
+  liveAt = Date.now();
+  const view = (title, m) => `<p><b>${title}</b>: dài ${fmt(m.length / 100)} m · hiệu suất ${fmt(m.eff * 100, 1)}%</p>${markerSVG({ len: m.length / 100, placed: m.placed }, width)}`;
+  $('#live').innerHTML = view('Đang thử', trial) + (best ? view('Tốt nhất hiện tại', best) : '');
+}
+async function runMarkers(jobs) { // jobs: [[vị trí nguyên liệu, [số thứ tự SĐ]]]
+  const s = cur, R = s.result;
+  if (!R || R.stale || jobs.some(([i]) => R.fabrics[i].old)) return toast('Dữ liệu đã đổi, hãy bấm Tính lại trước.', true);
+  liveStart();
+  try {
+    for (const [i, idx] of jobs) {
+      const r = R.fabrics[i]; if (r.error || Engine.ctl.stop) continue;
+      await Engine.computeFabric(r.fabric, s.pieces, s.sizes, s.colors, liveShow, s.optSec ?? 20, { res: r, idx });
+    }
+    await DB.put('styles', s);
+  } catch (e) { console.error(e); toast('Lỗi khi chạy: ' + e.message, true); }
+  liveEnd(); refresh();
+}
+document.addEventListener('click', e => {
+  const t = e.target, all = r => r.rows ? r.rows.map((_, i) => i) : [];
+  if (t.id === 'stoprun') { Engine.ctl.stop = true; $('#busytext').textContent = 'Đang dừng…'; }
+  else if (t.id === 'runall') runMarkers(cur.result.fabrics.map((r, i) => [i, all(r)]));
+  else if (t.dataset.auto) runMarkers([[+t.dataset.auto, all(cur.result.fabrics[+t.dataset.auto])]]);
+  else if (t.dataset.pickrun) {
+    const i = +t.dataset.pickrun, n = cur.result.fabrics[i].rows.length, idx = new Set();
+    for (const part of $('#sel' + i).value.split(/[,;\s]+/)) { const [a, b] = part.split('-').map(Number); for (let k = a; k <= Math.min(b || a, n); k++) if (k >= 1) idx.add(k - 1); }
+    if (!idx.size) return toast(`Nhập số sơ đồ từ 1 đến ${n}, ví dụ: 1,3 hoặc 2-4.`, true);
+    runMarkers([[i, [...idx]]]);
+  }
+});
 const mname = (r, i) => `${r.fabric.name}-SĐ${i + 1}`;
 function markerSVG(m, width) {
   const L = m.len * 100;
@@ -1056,7 +1111,7 @@ function calcBar() {
 }
 function paneCut(P) {
   const R = cur.result;
-  P.innerHTML = limitBox() + calcBar() + (!R ? '<p class="muted">Chưa tính.</p>' : R.fabrics.map(r => {
+  P.innerHTML = limitBox() + calcBar() + (R ? '<div class="row"><button class="btn pri" id="runall">▶ Auto chạy tất cả sơ đồ</button></div>' : '') + (!R ? '<p class="muted">Chưa tính.</p>' : R.fabrics.map((r, fi) => {
     if (r.error) return `<div class="card"><h3>${esc(r.fabric.name)}</h3><p class="warn">${esc(r.error)}</p></div>`;
     const diff = r.cut.some((row, c) => row.some((v, s) => v !== r.qty[c][s]));
     return `<div class="card"><h3>${esc(fabTitle(r.fabric.name))} <span class="muted">khổ ${r.fabric.width} cm (cắt ${fmt(r.usable, 1)}) · hiệu suất ${fmt(r.eff * 100, 1)}%</span></h3>
@@ -1064,6 +1119,7 @@ function paneCut(P) {
     <div class="scroll"><table><tr><th>Sơ đồ</th><th>Tỉ lệ cỡ</th>${r.rowNames.map(n => `<th>Lớp: ${esc(n)}</th>`).join('')}<th>Tổng lớp</th><th>Số bàn</th><th>Dài SĐ (m)</th><th>Hiệu suất</th><th>Vải (m)</th></tr>
     ${r.rows.map((m, i) => `<tr><td>${esc(mname(r, i))}</td><td>${esc(Engine.ratioText(m.ratio, r.sizes))}</td>${m.plies.map(p => `<td class="n">${p}</td>`).join('')}<td class="n">${m.total}</td><td class="n">${m.tables}</td><td class="n">${fmt(m.len)}</td><td class="n">${fmt(m.eff * 100, 1)}%</td><td class="n">${fmt(m.meters, 1)}</td></tr>`).join('')}</table></div>
     <p class="${diff ? 'warn' : 'ok'}">${diff ? 'Số cắt lệch so với sản lượng – kiểm tra lại.' : `Cắt đủ đúng ${r.pieces} SP theo từng màu, cỡ.`}</p>
+    <div class="row"><label>Chạy SĐ số <input id="sel${fi}" placeholder="1,3 hoặc 2-4"></label><button class="btn" data-pickrun="${fi}">▶ Chạy SĐ đã chọn</button><button class="btn" data-auto="${fi}">▶ Auto mọi SĐ của nguyên liệu này</button></div>
     ${r.rows.map((m, i) => `<details ${i ? '' : 'open'}><summary>${esc(mname(r, i))} — ${esc(Engine.ratioText(m.ratio, r.sizes))} — ${fmt(m.len)} m</summary><div class="scroll">${markerSVG(m, r.usable)}</div></details>`).join('')}</div>`;
   }).join(''));
 }
@@ -1482,7 +1538,7 @@ function onePerName(src){const all=cur.pieces.filter(p=>p.src===src),m=new Map()
   const sample=cur.files.find(f=>(f.rel||f.name)===src)?.sample;
   return [...m.values()].map(l=>({list:l,p:l.find(x=>x.size===sample)||l[Math.floor(l.length/2)]}))}
 function tkRows(src){const out=[];
-  for(const {p} of onePerName(src))for(const code of fabList(p.fabric)){
+  for(const {p} of onePerName(src))for(const code of (c=>c.length?c:['CHƯA KHAI NGUYÊN LIỆU'])(fabList(p.fabric||declared(cur,src,p).fabric))){
     let g=GROUPS.findIndex(x=>x[0].test(code));const n=bare(p.name),info=p.info||{},blank=[2,4,5,6].includes(g),o=(cur.tk||{})[src+'|'+p.name]||{};
     const auto=blank?'':/BO GIAY/.test(info.txt||'')?'Bổ giấy':info.star?'Đánh số':'ĐÁNH DẤU MP';
     const lat=![2,4].includes(g)&&/THAN (TRUOC|SAU)|CAU (VAI|NGUC)|NGUC (TRAI|PHAI)|^TAY\b/.test(n);
@@ -1519,6 +1575,75 @@ async function exportTK(){if(!window.ExcelJS)return toast('Chưa tải được 
   const v=wb.addWorksheet('VTDS'),img=sketch(B);v.getCell('A1').value=`SƠ ĐỒ / HÌNH ẢNH CHI TIẾT (CÂN ĐỐI HƯỚNG LÊN) - MÃ HÀNG: ${code} | SIZE MẪU: ${rows[0]?.p.size} | TỞ VẢI: 24H`;v.getCell('A1').font={name:'Times New Roman',bold:true,size:14};
   v.addImage(wb.addImage({base64:img.url,extension:'png'}),{tl:{col:1,row:3},ext:{width:img.w,height:img.h}});
   download(new Blob([await wb.xlsx.writeBuffer()]),safe(`TKCT - ${code}.xlsx`))}
+// ---------- KHỚP ĐƯỜNG MAY ----------
+function noNotch(poly){ // bỏ dấu bấm (V, chữ U) trước khi đo đường may
+  let P=poly.slice();const D=(a,b)=>Math.hypot(b[0]-a[0],b[1]-a[1]),ang=(a,b,c,d)=>{const t=Math.atan2(d[1]-c[1],d[0]-c[0])-Math.atan2(b[1]-a[1],b[0]-a[0]);return Math.abs(Math.atan2(Math.sin(t),Math.cos(t)))};
+  for(let i=0;i<P.length&&P.length>8;i++){const at=k=>P[(k+P.length)%P.length];let len=0,best=0;
+    for(let n=1;n<14;n++){len+=D(at(i+n-1),at(i+n));if(len>12)break;const c=D(at(i),at(i+n));
+      if(n>1&&c<6&&len-c>0.8){let u=1,v=1;while(u<6&&D(at(i-u),at(i))<1.5)u++;while(v<6&&D(at(i+n),at(i+n+v))<1.5)v++;if(ang(at(i-u),at(i),at(i+n),at(i+n+v))<0.45)best=n}}
+    if(best){const R=[...P.slice(i),...P.slice(0,i)];R.splice(1,best-1);P=R;i=0}}
+  return P}
+function edgesOf(raw){ // cắt đường bao thành các cạnh tại góc gấp > 35°
+  const poly=noNotch(raw);
+  const L=poly.map((p,i)=>{const q=poly[(i+1)%poly.length];return Math.hypot(q[0]-p[0],q[1]-p[1])}),per=L.reduce((a,b)=>a+b,0),cum=[0];L.forEach(l=>cum.push(cum[cum.length-1]+l));
+  const at=d=>{d=(d%per+per)%per;let i=0;while(cum[i+1]<d)i++;const t=(d-cum[i])/(L[i]||1),p=poly[i],q=poly[(i+1)%poly.length];return[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t]};
+  const turn=poly.map((p,i)=>{const a=at(cum[i]-1.5),b=at(cum[i]+1.5);let d=Math.atan2(b[1]-p[1],b[0]-p[0])-Math.atan2(p[1]-a[1],p[0]-a[0]);return Math.abs(Math.atan2(Math.sin(d),Math.cos(d)))});
+  const C=[];turn.map((t,i)=>[t,i]).filter(x=>x[0]>0.61).sort((a,b)=>b[0]-a[0]).forEach(([,i])=>{if(C.every(j=>{const d=Math.abs(cum[i]-cum[j]);return Math.min(d,per-d)>2.5}))C.push(i)});
+  C.sort((a,b)=>a-b);if(C.length<2)return[];
+  const B=Engine.bbox(poly),norm=p=>[(p[0]-B.x0)/B.w,(p[1]-B.y0)/B.h];
+  return C.map((i,k)=>{const j=C[(k+1)%C.length],len=(cum[j]-cum[i]+per)%per,pts=[poly[i]];for(let m=(i+1)%poly.length;;m=(m+1)%poly.length){pts.push(poly[m]);if(m===j)break}
+    return{len,pts,key:[norm(poly[i]),norm(at(cum[i]+len/2)),norm(poly[j])].flat()}})}
+function seamData(){
+  const P=onePerName(pick),sizes=[...new Set(P.flatMap(x=>x.list.map(p=>p.size)))],M=new Map();
+  for(const {p,list} of P){const base=edgesOf(p.poly),per=sizes.map(z=>{const q=list.find(x=>x.size===z)||list.find(x=>x.size==='*');return q?edgesOf(q.poly):[]});
+    M.set(p.name,{p,all:sizes.map(z=>list.find(x=>x.size===z)||list.find(x=>x.size==='*')),at:per,edges:base.map(e=>({...e,by:per.map(E=>{let best=null,d=1e9;for(const f of E){const v=f.key.reduce((a,x,i)=>a+Math.abs(x-e.key[i]),0);if(v<d){d=v;best=f}}return best&&d<0.9?best.len:null})}))})}
+  return{sizes,M}}
+function roles(v){ // phân vai cạnh: gấu / đầu (cổ) / sườn / ráp lăng; đầu hẹp hơn là phía cổ
+  const E=v.edges,end=f=>E.filter(e=>f(e.key[2])&&Math.abs(e.key[3]-.5)<.2).reduce((a,e)=>a+e.len,0),flip=end(x=>x<.3)<end(x=>x>.7),R={hem:[],top:[],side:[[],[]],rag:[[],[]]};
+  E.forEach((e,i)=>{const x=flip?1-e.key[2]:e.key[2],y=e.key[3],h=y<.5?0:1;
+    if(x<.2&&Math.abs(y-.5)<.3)R.hem.push(i);else if(x>.7&&Math.abs(y-.5)<.2)R.top.push(i);else R.rag[h].push(i)});
+  const X=i=>flip?1-E[i].key[2]:E[i].key[2];for(const h of[0,1]){const L=R.rag[h].slice().sort((a,b)=>X(a)-X(b));R.side[h]=L.filter((i,n)=>!n||X(i)<.45);R.rag[h]=L.filter(i=>!R.side[h].includes(i))}return R}
+const sumE=(D,[name,w])=>D.sizes.map((_,k)=>{const v=D.M.get(name);if(!v)return null;
+  if(w?.r==='long'){const q=v.all[k];if(!q)return null;const b=Engine.bbox(q.poly);return Math.max(b.w,b.h)}
+  if(w?.r){const E=v.at[k];if(!E?.length)return null;const R=roles({edges:E}),g=R[w.r],l=w.h==null?g:g[w.h];return l.length?l.reduce((a,i)=>a+E[i].len,0):null}
+  const l=[].concat(w).map(i=>v.edges[i]?.by[k]);return l.length&&l.every(x=>x!=null)?l.reduce((a,x)=>a+x,0):null});
+function autoSeams(D){
+  const find=re=>[...D.M.keys()].find(n=>re.test(bare(n))),F=find(/THAN TRUOC/),B=find(/THAN SAU/),T=find(/^TAY\b/),out=[];
+  const add=(label,a,b)=>out.push({label,a,b}),x=(n,r,h)=>[n,{r,h}],sum=a=>sumE(D,a).reduce((t,v)=>t+v,0);
+  if(F&&B)for(const h of[0,1])add('Sườn thân '+(h?'bên 2':'bên 1'),x(F,'side',h),x(B,'side',h));
+  if(T){const gap=(n,th)=>n?Math.abs(sum(x(n,'rag',0))-sum(x(T,'rag',th))):0,fh=gap(F,0)+gap(B,1)<=gap(F,1)+gap(B,0)?0:1;
+    if(F)add('Ráp lăng / nách trước',x(F,'rag',0),x(T,'rag',fh));if(B)add('Ráp lăng / nách sau',x(B,'rag',0),x(T,'rag',1-fh));
+    add('Đường may bụng tay',x(T,'side',0),x(T,'side',1));add('Đầu tay (phía cổ)',x(T,'top'));add('Cửa tay',x(T,'hem'))}
+  if(F&&B){add('Gấu trước / sau',x(F,'hem'),x(B,'hem'));add('Đầu thân trước / sau (phía cổ)',x(F,'top'),x(B,'top'))}
+  for(const n of D.M.keys())if(/CHUN|THUN|BEO|CO (DAI|NGAN)/.test(bare(n)))add('Chiều dài dải',x(n,'long'));
+  return out}
+function seamRows(D){
+  const saved=(cur.seams||{})[pick],inch=!spec()?.cm,u=v=>v==null?null:inch?v/2.54:v,tol=inch?0.125:0.3,un=inch?'"':' cm';
+  return(saved||autoSeams(D)).map((s,n)=>{const A=sumE(D,s.a).map(u),B=s.b&&sumE(D,s.b).map(u),RN={side:'sườn',rag:'ráp lăng',top:'phía cổ',hem:'gấu / cửa',long:'chiều dài'},name=x=>`${x[0]} (${x[1]?.r?RN[x[1].r]:'cạnh '+[].concat(x[1]).map(i=>i+1).join('+')})`;
+    const lines=[[name(s.a),A]];let note='Số đo tham khảo',bad=false;
+    if(B){const d=A.map((v,i)=>v!=null&&B[i]!=null?v-B[i]:null),ok=d.filter(v=>v!=null),max=Math.max(...ok.map(Math.abs)),range=Math.max(...ok)-Math.min(...ok);
+      lines.push([name(s.b),B],['Lệch',d]);bad=!ok.length||max>tol;
+      note=!ok.length?'Không đo được':!bad?'Khớp ở mọi cỡ':range<=tol?`Chênh đều ${ok[0].toFixed(3)}${un} ở mọi cỡ (độ cầm/chun – cần xác nhận)`:`Chênh không đều, tối đa ${max.toFixed(3)}${un} – kiểm tra nhảy cỡ`;
+      if(ok.length<d.length)note+=' · thiếu số đo ở một số cỡ'}
+    return{n,label:s.label||'Cặp thêm tay',lines,bad,note:note+(saved?'':' · chưa xác nhận')}})}
+const cm1=v=>v==null?'—':+v.toFixed(3);
+function seamCard(){
+  const D=seamData(),R=seamRows(D),names=[...D.M.keys()];
+  const opt=id=>`<select id="${id}">${names.flatMap(n=>D.M.get(n).edges.map((e,i)=>`<option value="${esc(n)}|${i}">${esc(n)} · cạnh ${i+1} (${fmt(e.len,1)} cm)</option>`)).join('')}</select>`;
+  const draw=n=>{const v=D.M.get(n),B=Engine.bbox(v.p.poly),Y=y=>B.y0+B.h-y+B.y0,fs=Math.max(B.w,B.h)/14;
+    return`<figure style="margin:4px;text-align:center"><svg viewBox="${B.x0-fs} ${B.y0-fs} ${B.w+2*fs} ${B.h+2*fs}" style="width:170px;height:170px">${v.edges.map((e,i)=>{const m=e.pts[Math.floor((e.pts.length-1)/2)],q=e.pts[Math.ceil((e.pts.length-1)/2)];return`<polyline fill="none" stroke="${['#c0392b','#1f4e8c','#178a2e','#e67300','#7b2fbf'][i%5]}" stroke-width="2" vector-effect="non-scaling-stroke" points="${e.pts.map(p=>p[0]+','+Y(p[1])).join(' ')}"/><text font-size="${fs}" x="${(m[0]+q[0])/2}" y="${Y((m[1]+q[1])/2)}">${i+1}</text>`}).join('')}</svg><figcaption>${esc(n)}</figcaption></figure>`};
+  return`<div class="card"><h3>Khớp đường may giữa các chi tiết</h3><p class="muted">App ghép theo tên chi tiết (THAN TRUOC, THAN SAU, TAY, CHUN…), đã bỏ dấu bấm khi đo. Đơn vị theo bảng thông số (mặc định inch). Hãy đối chiếu số cạnh trên hình, xoá cặp sai, thêm cặp đúng rồi bấm Xác nhận.</p>
+  <details><summary>Hình đánh số cạnh</summary><div class="row">${names.map(draw).join('')}</div></details>
+  <div class="row">${opt('sa')} khớp với ${opt('sb')}<button class="btn" id="seamadd">+ Thêm cặp</button><button class="btn" id="seamok">Xác nhận các cặp</button><button class="btn" id="seamauto">Gợi ý lại</button></div>
+  <div class="scroll"><table><tr><th>Cặp đường may</th><th>Chi tiết</th>${D.sizes.map(z=>`<th>${esc(z)}</th>`).join('')}<th>Nhận xét</th><th></th></tr>
+  ${R.map(r=>r.lines.map(([w,v],j)=>`<tr class="${w==='Lệch'?'tot':''}">${j?'':`<td rowspan="${r.lines.length}">${esc(r.label)}</td>`}<td>${esc(w)}</td>${v.map(x=>`<td class="n">${cm1(x)}</td>`).join('')}${j?'':`<td rowspan="${r.lines.length}" class="${r.bad?'warn':'ok'}">${esc(r.note)}</td><td rowspan="${r.lines.length}"><button class="btn sm danger" data-seamdel="${r.n}">Xoá</button></td>`}</tr>`).join('')).join('')||'<tr><td colspan="9" class="muted">Chưa tìm được cặp, hãy thêm bằng tay.</td></tr>'}</table></div></div>`}
+document.addEventListener('click',async e=>{const t=e.target,del=t.dataset.seamdel;if(!(del!=null||['seamadd','seamok','seamauto'].includes(t.id)))return;
+  cur.seams||={};let L=cur.seams[pick]||autoSeams(seamData());
+  if(t.id==='seamauto')delete cur.seams[pick];
+  else{if(del!=null)L=L.filter((_,i)=>i!==+del);
+    if(t.id==='seamadd'){const g=id=>{const v=$('#'+id).value,k=v.lastIndexOf('|');return[v.slice(0,k),+v.slice(k+1)]};L=[...L,{a:g('sa'),b:g('sb')}]}
+    cur.seams[pick]=L}
+  await save();renderMain()});
 // ---------- KIỂM RẬP ----------
 const INFO=['Loại sản phẩm','Cỡ gốc','Dải cỡ cần nhảy','Đơn vị bảng thông số','Rập khách đã nhảy size','Phần mềm mở rập','Ngày / Người làm'];
 function selfCross(p){const s=(a,b,c)=>Math.sign((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])),N=p.length;
@@ -1563,7 +1688,8 @@ function paneKR(P){if(!dxfList().length){P.innerHTML='<p class="muted">Chưa có
   <div class="card"><h3>Kiểm tra chi tiết</h3><div class="scroll"><table><tr>${KH.map(h=>`<th>${h}</th>`).join('')}</tr>${krRows().map(r=>`<tr>${r.map(v=>`<td class="${v==='THIẾU'?'warn':''}">${esc(v)}</td>`).join('')}</tr>`).join('')}</table></div></div>
   <div class="card"><h3>Đối chiếu thông số ${esc(styleNo())}</h3>${!S?'<p class="muted">Chưa có bảng thông số cho mã này.</p>':`<div class="scroll"><table><tr><th>Vị trí đo</th><th>+ / −</th>${S.sizes.map(x=>`<th>${esc(x)}: khách / rập / lệch</th>`).join('')}</tr>${S.rows.map((r,i)=>`<tr><td>${esc(r.en)}<div class="muted">${esc(r.vi)}</div></td><td>${esc(r.tp)} / ${esc(r.tm)}</td>${S.sizes.map((_,k)=>{const d=diff(r,i,k);return `<td>${esc(r.v[k])} <input class="q" data-meas="${i},${k}" value="${esc(meas(i,k))}"> <span class="${d?.bad?'warn':'ok'}">${d?num16(d.d):''}</span></td>`}).join('')}</tr>`).join('')}</table></div>`}
   ${(S?.comments||[]).map(c=>`<p>${esc(c.goc)}<br><small class="muted">→ ${esc(c.vi)}</small></p>`).join('')}</div>
-  <div class="card"><h3>Ghi chú và giả định</h3><textarea id="krnote" rows="4" style="width:100%">${esc(cur.krnote||'')}</textarea></div>`}
+  ${seamCard()}
+   <div class="card"><h3>Ghi chú và giả định</h3><textarea id="krnote" rows="4" style="width:100%">${esc(cur.krnote||'')}</textarea></div>`}
 async function exportKR(){if(!window.ExcelJS)return toast('Chưa tải được thư viện Excel (cần mạng).',true);
   const S=spec()||{sizes:[],rows:[],comments:[]},Z=S.sizes,no=styleNo(),wb=new ExcelJS.Workbook();
   const line={style:'thin'},box={left:line,right:line,top:line,bottom:line},fill=a=>({type:'pattern',pattern:'solid',fgColor:{argb:a}});
@@ -1582,9 +1708,10 @@ async function exportKR(){if(!window.ExcelJS)return toast('Chưa tải được 
   const smp=cur.files.find(f=>(f.rel||f.name)===pick)?.sample,bi=Math.max(0,Z.findIndex(z=>z===smp));
   const c=sheet('3_Bang_nhay_size',`BẢNG NHẢY SIZE (cỡ gốc ${Z[bi]||''})`,[34,34,...Z.map(()=>8),70],['Vị trí / đường đo','Chi tiết áp dụng',...Z,'Cách nhảy trên rập']);
   S.rows.forEach(r=>add(c,[r.vi||r.en,'',...r.v.map(v=>v?num16(val(v)-val(r.v[bi])):''),'']));
-  const d=sheet('4_Khop_duong_may','KHỚP ĐƯỜNG MAY GIỮA CÁC CHI TIẾT',[36,20,...Z.map(()=>9),60],['Cặp đường may','Chi tiết',...Z,'Nhận xét']);
-  for(let i=0;i<8;i++)add(d,Array(n+3).fill(''));
-  const e=sheet('5_Ten_chi_tiet','DANH SÁCH CHI TIẾT',[8,34,8,22,10,12,14,90],KH);krRows().forEach(r=>add(e,r,10));
+     const D=seamData(),m=D.sizes.length,d=sheet('4_Khop_duong_may','KHỚP ĐƯỜNG MAY GIỮA CÁC CHI TIẾT',[36,28,...D.sizes.map(()=>9),60],['Cặp đường may','Chi tiết',...D.sizes,'Nhận xét']);
+  seamRows(D).forEach(r=>{const rows=r.lines.map(([w,v],j)=>add(d,[j?'':r.label,w,...v.map(cm1),j?'':r.note])),n0=rows[0].number,k=rows.length;
+    if(k>1){d.mergeCells(n0,1,n0+k-1,1);d.mergeCells(n0,m+3,n0+k-1,m+3);rows[k-1].eachCell(c=>c.fill=fill(r.bad?'FFF8CBAD':'FFE2EFDA'))}});
+const e=sheet('5_Ten_chi_tiet','DANH SÁCH CHI TIẾT',[8,34,8,22,10,12,14,90],KH);krRows().forEach(r=>add(e,r,10));
   const f=sheet('6_Ghi_chu','GHI CHÚ VÀ GIẢ ĐỊNH',[130],['Nội dung']);[...INFO.map(k=>k+': '+(cur.info?.[k]||'')),...(cur.krnote||'').split('\n')].forEach(x=>add(f,[x],10));
   download(new Blob([await wb.xlsx.writeBuffer()]),safe(`${no}_BAO_CAO_KIEM_TRA_NHAY_SIZE.xlsx`))}
 document.addEventListener('click',e=>{if(e.target.id==='tkx')exportTK();if(e.target.id==='krx')exportKR()});
