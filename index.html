@@ -1870,6 +1870,14 @@ function paneKR(P){if(!dxfList().length){P.innerHTML='<p class="muted">Chưa có
   ${(S?.comments||[]).map(c=>`<p>${esc(c.goc)}<br><small class="muted">→ ${esc(c.vi)}</small></p>`).join('')}</div>
   ${seamCard()}
    <div class="card"><h3>Ghi chú và giả định</h3><textarea id="krnote" rows="4" style="width:100%">${esc(cur.krnote||'')}</textarea></div>`}
+// tự đo trên đường cắt (còn đường may) nên chỉ dùng để so BƯỚC NHẢY, không so số tuyệt đối
+function autoSteps(S){try{if(!dxfList().length)return[];if(!dxfList().includes(pick))pick=dxfList()[0];if(!cur.nrok?.[pick])return[];
+  const list=nrPieces(),find=re=>list.find(p=>re.test(bare(p.name))),F=find(/THAN TRUOC/),B=find(/THAN SAU/);if(!F||!B||qtyFromName(F.name)>1||qtyFromName(B.name)>1)return[];
+  const M=p=>Object.fromEntries(p.sizes.map(z=>[z.size,{...nrMeasure(z.poly),h:Engine.bbox(z.poly).h}])),f=M(F),b=M(B),u=S.cm?1:2.54;
+  return S.rows.map(r=>{const t=r.src||r.en;if(/sleeve|placket|smock|height|tay|nẹp/i.test(t))return null;
+    const half=/straight|flat/i.test(t)?2:1,len=v=>/hps/i.test(t)?v?.h:v?.mid;
+    const g=/waist/i.test(t)?z=>(f[z]?.top+b[z]?.top)/half:/sweep/i.test(t)?z=>(f[z]?.hem+b[z]?.hem)/half:/length/i.test(t)&&/\bcf\b|@ CF/i.test(t)?z=>len(f[z]):/length/i.test(t)&&/\bcb\b|@ CB/i.test(t)?z=>len(b[z]):null;
+    if(!g)return null;const m=S.sizes.map(z=>g(z)/u);return m.every(Number.isFinite)?m.slice(1).map((v,i)=>+(v-m[i]).toFixed(2)):null})}catch(e){return[]}}
 async function exportKR(){if(!window.ExcelJS)return toast('Chưa tải được thư viện Excel (cần mạng).',true);
   const S=spec()||{sizes:[],rows:[],comments:[]},Z=S.sizes,no=styleNo(),wb=new ExcelJS.Workbook();
   const line={style:'thin'},box={left:line,right:line,top:line,bottom:line},fill=a=>({type:'pattern',pattern:'solid',fgColor:{argb:a}});
@@ -1882,8 +1890,8 @@ async function exportKR(){if(!window.ExcelJS)return toast('Chưa tải được 
   S.rows.forEach((r,i)=>{add(a,[i+1,r.en,r.tp,r.tm,...r.v],10);sub(a,'→ '+r.vi+(r.zh?' | '+r.zh:''))});(S.comments||[]).forEach(c=>{add(a,['',c.goc],10);sub(a,'→ '+c.vi)});
   const steps=Z.slice(1).map((z,k)=>Z[k]+'→'+z),n=Z.length;
   const b=sheet('2_Do_rap_doi_chieu',`BẢNG ĐO RẬP ĐỐI CHIẾU VỚI BẢNG KHÁCH - MÃ ${no}`,[5,38,9,16,...Array(n*3+steps.length*2).fill(8),30],['STT','Vị trí đo','Dung sai ±','Cách lấy số rập',...Z.flatMap(z=>[z+' Khách',z+' Rập',z+' Lệch']),...steps.map(x=>'Khách '+x),...steps.map(x=>'Rập '+x),'Ghi chú']);
-  S.rows.forEach((r,i)=>{const got=Z.map((_,k)=>meas(i,k)),step=g=>steps.map((_,k)=>g[k]&&g[k+1]?num16(val(g[k+1])-val(g[k])):'—');
-    const row=add(b,[i+1,r.vi||r.en,r.tp,got.some(Boolean)?'Đo trên rập':'Chưa đo',...Z.flatMap((_,k)=>{const d=diff(r,i,k);return[r.v[k],got[k]||'—',d?num16(d.d):'—']}),...step(r.v),...step(got),'']);
+  const A=autoSteps(S);S.rows.forEach((r,i)=>{const got=Z.map((_,k)=>meas(i,k)),step=g=>steps.map((_,k)=>g[k]&&g[k+1]?num16(val(g[k+1])-val(g[k])):'—');
+    const row=add(b,[i+1,r.vi||r.en,r.tp,got.some(Boolean)?'Đo trên rập':A[i]?'Tự đo bước nhảy':'Chưa đo',...Z.flatMap((_,k)=>{const d=diff(r,i,k);return[r.v[k],got[k]||'—',d?num16(d.d):'—']}),...step(r.v),...(got.some(Boolean)||!A[i]?step(got):A[i]),!got.some(Boolean)&&A[i]?'Đo tự động trên đường cắt, chỉ so bước nhảy':'']);
     Z.forEach((_,k)=>{row.getCell(6+k*3).fill=fill('FFFFF2CC');const d=diff(r,i,k);if(d)row.getCell(7+k*3).fill=fill(d.bad?'FFF8CBAD':'FFE2EFDA')})});
   const smp=cur.files.find(f=>(f.rel||f.name)===pick)?.sample,bi=Math.max(0,Z.findIndex(z=>z===smp));
   const c=sheet('3_Bang_nhay_size',`BẢNG NHẢY SIZE (cỡ gốc ${Z[bi]||''})`,[34,34,...Z.map(()=>8),70],['Vị trí / đường đo','Chi tiết áp dụng',...Z,'Cách nhảy trên rập']);
@@ -1957,7 +1965,7 @@ document.addEventListener('click',e=>{const i=e.target.dataset?.nrpng;if(i==null
 </script>
 <script>
 // ---------- NHẢY THEO QUY ƯỚC (1 cỡ + bảng thông số) & XUẤT DXF+RUL ----------
-const AG=[['nw','Rộng cổ',/neck width/i],['fd','Sâu cổ trước',/front neck drop/i],['bd','Sâu cổ sau',/back neck drop/i],['ah','Sâu nách',/armhole depth/i],['fb','Ngang ngực thân trước',/front bust/i],['bb','Ngang ngực thân sau',/back bust/i],['sw','Ngang gấu (1 thân)',/sweep/i],['fl','Dài thân trước',/length.*\bcf\b|\bcf\b\)|@ CF/i],['bl','Dài thân sau',/@ CB|\bcb\b\)/i],['ua','Bắp tay (đo nửa vòng)',/upper ?arm/i],['so','Cửa tay (đo nửa vòng)',/sleeve opening/i],['sl','Dài tay',/sleeve length/i],['cn','Dài chun cổ',/neck opening/i],['ct','Dài chun tay',/sleeve opening/i,2],['np','Dài nẹp',/placket length/i]];
+const AG=[['nw','Rộng cổ',/neck width/i],['fd','Sâu cổ trước',/front neck drop/i],['bd','Sâu cổ sau',/back neck drop/i],['ah','Sâu nách',/armhole depth/i],['fb','Ngang ngực thân trước',/front bust/i],['bb','Ngang ngực thân sau',/back bust/i],['sw','Ngang gấu (1 thân)',/sweep/i],['fl','Dài thân trước',/length.*\bcf\b|\bcf\b\)|@ CF/i],['bl','Dài thân sau',/^(?!.*sleeve).*(@ CB|\bcb\b\))/i],['ua','Bắp tay (đo nửa vòng)',/upper ?arm/i],['so','Cửa tay (đo nửa vòng)',/sleeve opening/i],['sl','Dài tay',/sleeve length/i],['cn','Dài chun cổ',/neck opening/i],['ct','Dài chun tay',/sleeve opening/i,2],['np','Dài nẹp',/placket length/i]];
 const agKey=()=>pick, agGet=()=>cur.nrok?.[pick]?cur.auto?.[agKey()]:undefined;
 function agDraft(){const S=spec(),base=cur.files.find(f=>(f.rel||f.name)===pick)?.sample||onePerName(pick)[0]?.p.size;
   const a=cur.agd?.[pick]||cur.auto?.[pick];if(a)return a;const sizes=S?S.sizes:['XS','S','M','L','XL'];
@@ -1996,16 +2004,16 @@ function dxfOut(E){return E.map(e=>e.a.map(([c,v])=>c+'\r\n'+v).join('\r\n')).jo
 function mkGraded(text,o){ // o: {name, sample, sizes, keep(block), delta(block,x,y,layer)->[[dx,dy]] | null, th}
   const E=dxfEnts(text),out=[],rules=[],ids=new Map(),head={'Style Name':o.name,'Sample Size':o.sample,'Grade Rule Table':o.name},seen=new Set();let sec='',blk=null,body=[];
   const rule=d=>{const key=d.map(a=>a.map(v=>v.toFixed(3)).join()).join(';');if(!ids.has(key)){rules.push(d);ids.set(key,rules.length)}return ids.get(key)};
-  const txt=(s,x,y,layer)=>ent('TEXT',[8,layer],[10,x],[20,y],[40,o.th],[1,s]);
+  const txt=(s,x,y,layer)=>ent('TEXT',[8,layer],[10,x],[20,y],[40,o.th],[50,'0.0000'],[1,s],[7,'STANDARD']);
   const flush=end=>{const name=dg(blk,2);if(o.keep(name)){
       if(o.delta){body=body.filter(e=>!(e.t==='TEXT'&&/^#\s*-?\d/.test(dg(e,1))));
         const key=(x,y)=>(+x).toFixed(2)+','+(+y).toFixed(2),lay=new Map(),has=new Set();let pl=null;
-        for(const e of body){if(e.t==='POLYLINE')pl=dg(e,8);else if(e.t==='VERTEX'){const k=key(dg(e,10),dg(e,20));if(pl==='1'||!lay.has(k))lay.set(k,pl)}else if(e.t==='LINE'){lay.set(key(dg(e,10),dg(e,20)),dg(e,8));lay.set(key(dg(e,11),dg(e,21)),dg(e,8))}else if(e.t==='POINT'&&/^[23]$/.test(dg(e,8)))has.add(key(dg(e,10),dg(e,20)))}
+        for(const e of body){if(e.t==='POLYLINE')pl=dg(e,8);else if(e.t==='VERTEX'){const k=key(dg(e,10),dg(e,20));if(pl==='1'||!lay.has(k))lay.set(k,pl)}else if(e.t==='LINE'){lay.set(key(dg(e,10),dg(e,20)),dg(e,8));lay.set(key(dg(e,11),dg(e,21)),dg(e,8))}else if(e.t==='POINT'&&dg(e,8)==='2')has.add(key(dg(e,10),dg(e,20)))}
         const nb=[],label=(x,y,L)=>{const d=o.delta(name,+x,+y,L);if(d)nb.push(txt('# '+rule(d),x,y,L))},need=(x,y,L)=>{const k=key(x,y);if(!has.has(k)){has.add(k);nb.push(ent('POINT',[8,'2'],[10,x],[20,y]));label(x,y,L)}};let wait=[];
         for(const e of body){nb.push(e);
-          if(e.t==='POINT'&&/^[23]$/.test(dg(e,8)))label(dg(e,10),dg(e,20),lay.get(key(dg(e,10),dg(e,20)))||'1');
+          if(e.t==='POINT'&&dg(e,8)==='2')label(dg(e,10),dg(e,20),lay.get(key(dg(e,10),dg(e,20)))||'1');
           else if(e.t==='POLYLINE')pl=dg(e,8);else if(e.t==='VERTEX')wait.push([dg(e,10),dg(e,20),pl]);
-          else if(e.t==='SEQEND'){wait.forEach(w=>need(...w));wait=[]}
+          else if(e.t==='SEQEND'){wait.forEach((w,i)=>{const end=w[2]==='8'&&(i===0||i===wait.length-1);if(end||o.isKey?.(name,+w[0],+w[1],w[2]))need(...w)});wait=[]}
           else if(e.t==='LINE'){need(dg(e,10),dg(e,20),dg(e,8));need(dg(e,11),dg(e,21),dg(e,8))}}
         body=nb;
         for(const e of body)if(e.t==='TEXT'&&/^size\s*:/i.test(dg(e,1)))e.a=e.a.map(a=>a[0]===1?[1,'Size: '+o.sample]:a)}
@@ -2034,10 +2042,10 @@ async function expFiles(only,name){const f=cur.files.find(f=>(f.rel||f.name)===p
   const blocks=new Set(r.pieces.filter(p=>!only||p.name===only).map(p=>p.tf.block)),keep=b=>!only||blocks.has(b);
   if(!d){if(!rf)throw new Error('Mã này chưa nhảy cỡ. Hãy bấm "Xác nhận nhảy rập" trước.');
     const x=mkGraded(text,{name,sample:r.sample,keep,th:'8.00'});return{dxf:x.dxf,rul:(await read(rf)).replace(/(GRADE RULE TABLE\s*:)[^\r\n]*/i,(m,a)=>a+' '+name)}}
-  const g=new Map();for(const p of r.pieces){const{marks,rul}=agRule(d,{name:p.name,poly:p.full},agRot(p));g.set(p.tf.block,{tf:p.tf,full:p.full,polys:Engine.gradePoly(p.full,marks,rul).polys})}
+  const g=new Map();for(const p of r.pieces){const{marks,rul}=agRule(d,{name:p.name,poly:p.full},agRot(p));g.set(p.tf.block,{keys:marks.map(m=>m.p),tf:p.tf,full:p.full,polys:Engine.gradePoly(p.full,marks,rul).polys})}
   // gradePoly có thể chèn thêm đỉnh tại điểm ghim: dùng đường cỡ gốc đã chèn làm chuẩn
   const bi=d.sizes.indexOf(d.sample);for(const q of g.values())q.full=q.polys[bi];
-  const inch=r.pieces[0].tf.k===2.54,o={name,sample:d.sample,sizes:d.sizes,keep,inch,th:inch?'0.30':'8.00'},x=mkGraded(text,{...o,delta:ruleDelta(g,bi)});
+  const inch=r.pieces[0].tf.k===2.54,o={name,sample:d.sample,sizes:d.sizes,keep,inch,th:inch?'0.30':'8.00'},x=mkGraded(text,{...o,delta:ruleDelta(g,bi),isKey:(block,px,py,layer)=>{const p=g.get(block);if(!p||layer!=='1')return false;const{k,turn,off}=p.tf,c=Math.cos(turn),s=Math.sin(turn),qx=px*k*c+py*k*s-off[0],qy=-px*k*s+py*k*c-off[1];return p.keys.some(m=>Math.hypot(m[0]-qx,m[1]-qy)<0.15)}});
   if(!x.rules.some(r=>r.some(a=>a.some(v=>Math.abs(v)>0.001))))throw new Error('Chưa xuất: bước nhảy toàn số 0 ('+(only||'cả mã')+'). Kiểm tra bảng bước nhảy.');
   return{dxf:x.dxf,rul:mkRul(o,x.rules)}}
 async function expZip(only){if(!cur.nrok?.[pick])return toast('Hãy bấm "Xác nhận nhảy rập" trước khi xuất.',true);try{const name=safe(noCJK(pick.split('/').pop().replace(/\.dxf$/i,''))+' - NHAY'+(only?' - '+only:'')),x=await expFiles(only,name),z=new JSZip();x.dxf=renDxf(x.dxf);z.file(name+' - XEM LONG SIZE.dxf',nestDxf(x));z.file(name+'.dxf',x.dxf);z.file(name+'.rul',x.rul);download(await z.generateAsync({type:'blob'}),name+'.zip');toast('Đã xuất. Giải nén để DXF và RUL nằm cùng thư mục rồi mới nhập vào CAD.')}catch(e){toast(e.message,true)}}
