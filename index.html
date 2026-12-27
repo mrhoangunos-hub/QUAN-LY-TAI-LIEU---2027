@@ -876,6 +876,7 @@ function ensureFabric(s, name) { if (!s.fabrics.some(f => Engine.norm(f.name) ==
 const PARSER = 11;
 const stem = n => n.split('/').pop().replace(/\.[^.]+$/, '').trim().toLowerCase();
 async function reparse(s, unit) { // đọc lại mọi DXF (kèm RUL cùng tên) từ file đã lưu
+  delete s.nrok;
   const ruls = s.files.filter(f => /\.rul$/i.test(f.name)), dxfs = s.files.filter(f => /\.dxf$/i.test(f.name));
   migrate(s);
   const old = s.pieces;
@@ -1615,8 +1616,13 @@ function paneTK(P){if(!dxfList().length){P.innerHTML='<p class="muted">Chưa có
 // góc xoay (rad) để hiển thị; poly gốc: canh sợi nằm ngang (trục x)
 function viewAngle(poly){
   const bb=Engine.bbox(poly),D=Math.PI/180;
-  if(bb.w/bb.h>4)return 0;               // chun, cạp, nẹp: để nằm ngang
+  if(bb.w/bb.h>4)return 0;               // dải: tính nhảy theo chiều ngang, khi vẽ sẽ dựng đứng
   if(bb.h/bb.w>4)return 90*D;
+  {const S=[];poly.forEach((a,i)=>{const b=poly[(i+1)%poly.length],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/1.5));for(let k=0;k<n;k++)S.push([a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n])});
+  const turn=q=>S.map(([x,y])=>q===90?[-y,x]:[x,y]),err=q=>{const Q=turn(q),B=Engine.bbox(Q),m=2*B.x0+B.w;return Q.reduce((t,[x,y])=>t+Math.sqrt(Q.reduce((d,p)=>Math.min(d,(p[0]-m+x)**2+(p[1]-y)**2),1e18)),0)/Q.length};
+  const e0=err(0),e9=err(90),q=e9<=e0*1.2?90:0;   // trục đối xứng phải thẳng đứng
+  if(Math.min(e0,e9)<Math.hypot(bb.w,bb.h)*.015){const Q=turn(q),B=Engine.bbox(Q),w=(lo,hi)=>{const X=Q.filter(p=>p[1]>=B.y0+B.h*lo&&p[1]<=B.y0+B.h*hi).map(p=>p[0]);return X.length?Math.max(...X)-Math.min(...X):0};
+    return(q+(w(.85,1)>w(0,.15)*1.02?180:0))*D}}      // đầu hẹp (cổ, cạp) quay lên
   const P=[];poly.forEach((a,i)=>{const b=poly[(i+1)%poly.length],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/1.5));for(let k=0;k<n;k++)P.push([a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n])});
   const cx=P.reduce((s,p)=>s+p[0],0)/P.length,cy=P.reduce((s,p)=>s+p[1],0)/P.length;
   const err=deg=>{const c=Math.cos(2*deg*D),s=Math.sin(2*deg*D);let t=0;for(const [x,y] of P){const u=x-cx,v=y-cy,mx=c*u+s*v+cx,my=s*u-c*v+cy;let m=1e18;for(const q of P){const d=(q[0]-mx)**2+(q[1]-my)**2;if(d<m)m=d}t+=Math.sqrt(m)}return t/P.length};
@@ -1630,7 +1636,7 @@ function viewAngle(poly){
   return r}
 function sketch(B,src){
   const F="'Times New Roman',serif",W=1120,PAD=10,GAP=28;
-  const items=B.map(b=>b.l.map(r=>{const rot=viewAngle(r.p.poly)+(((cur.tk||{})[src+'|'+r.name]||{}).rot||0)*Math.PI/180,c=Math.cos(rot),s=Math.sin(rot);
+  const items=B.map(b=>b.l.map(r=>{const rot=viewAngle(r.p.poly)+(((cur.tk||{})[src+'|'+r.name]||{}).r2||0)*Math.PI/180,c=Math.cos(rot),s=Math.sin(rot);
     const f=([x,y])=>[x*c-y*s,x*s+y*c],bb=Engine.bbox(r.p.poly.map(f));return{r,f,bb}}));
   const side=B.length>1,mainW=side?700:W-2*PAD,sideW=W-mainW-3*PAD,colW=i=>!side||i===0?mainW:sideW;
   let k=6;items.forEach((l,i)=>l.forEach(it=>{k=Math.min(k,(colW(i)-40)/it.bb.w,420/it.bb.h)}));
@@ -1886,7 +1892,7 @@ async function exportKR(){if(!window.ExcelJS)return toast('Chưa tải được 
    const e=sheet('5_Ten_chi_tiet','DANH SÁCH CHI TIẾT',[8,34,8,22,10,12,14,90],KH);krRows().forEach(r=>add(e,r,10));
   const f=sheet('6_Ghi_chu','GHI CHÚ VÀ GIẢ ĐỊNH',[130],['Nội dung']);[...INFO.map(k=>k+': '+(cur.info?.[k]||'')),...(cur.krnote||'').split('\n')].forEach(x=>add(f,[x],10));
   download(new Blob([await wb.xlsx.writeBuffer()]),safe(`${no}_BAO_CAO_KIEM_TRA_NHAY_SIZE.xlsx`))}
-document.addEventListener('click',async e=>{const vr=e.target.dataset?.vrot;if(vr){const o=((cur.tk||={})[pick+'|'+vr]||={});o.rot=((o.rot||0)+45)%360;await save();renderMain();return}if(e.target.id==='tkx')exportTK();if(e.target.id==='krx')exportKR()});
+document.addEventListener('click',async e=>{const vr=e.target.dataset?.vrot;if(vr){const o=((cur.tk||={})[pick+'|'+vr]||={});o.r2=((o.r2||0)+45)%360;await save();renderMain();return}if(e.target.id==='tkx')exportTK();if(e.target.id==='krx')exportKR()});
 document.addEventListener('change',async e=>{const t=e.target,d=t.dataset;if(!cur)return;
   if(t.id==='apikey'){apiKey=t.value.trim();return}
   if(t.id==='specfile'){const f=t.files[0];if(!f)return;try{await(/\.pdf$/i.test(f.name)?(await readPdfSpec(f)||await readPDF(f)):readSpec(f))}catch(err){toast('Không đọc được: '+err.message,true)}}
@@ -1898,15 +1904,15 @@ const NR_COL=['#7b2fbf','#0050d0','#111111','#e67300','#d00000','#178a2e','#d633
 let nrOff={},nrAlign='cad';
 function nrPieces(){ // mỗi chi tiết: đường bao từng cỡ, đã xoay đứng theo cỡ gốc
   const sample=cur.files.find(f=>(f.rel||f.name)===pick)?.sample;
-  return onePerName(pick).map(({list,p})=>{const rot=viewAngle(p.poly)+(((cur.tk||{})[pick+'|'+p.name]||{}).rot||0)*Math.PI/180,c=Math.cos(rot),s=Math.sin(rot);
+  return onePerName(pick).map(({list,p})=>{const rot=viewAngle(p.poly)+(((cur.tk||{})[pick+'|'+p.name]||{}).r2||0)*Math.PI/180,c=Math.cos(rot),s=Math.sin(rot);
     const sizes=list.map(q=>{const poly=q.poly.map(([x,y])=>{const u=x+(q.off?.[0]||0),v=y+(q.off?.[1]||0);return[u*c-v*s,u*s+v*c]});return{size:q.size,poly}});
     return{name:p.name,sample:sample||p.size,sizes}})}
 function nrSVG(P,all){
   const shown=P.sizes.map((z,i)=>({...z,color:NR_COL[i%NR_COL.length]})).filter(z=>!nrOff[z.size]);
   const list=shown.map(z=>{if(nrAlign!=='mid')return z;const b=Engine.bbox(z.poly);return{...z,poly:z.poly.map(([x,y])=>[x-b.x0-b.w/2,y-b.y0-b.h])}});
   if(!list.length)return'<p class="muted">Đang ẩn hết các cỡ.</p>';
-  const b=Engine.bbox(list.flatMap(z=>z.poly)),m=Math.max(b.w,b.h)*.03+1,strip=b.w/b.h>4;
-  return`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${b.x0-m} ${-(b.y0+b.h)-m} ${b.w+2*m} ${b.h+2*m}" style="width:100%;max-height:${strip?160:620}px;background:#fff">${list.map(z=>`<polygon fill="none" stroke="${z.color}" stroke-width="${z.size===P.sample?2.4:1.2}" vector-effect="non-scaling-stroke" points="${z.poly.map(([x,y])=>x.toFixed(2)+','+(-y).toFixed(2)).join(' ')}"><title>${esc(z.size)}</title></polygon>`).join('')}</svg>`}
+  const B0=Engine.bbox(list.flatMap(z=>z.poly)),strip=B0.w/B0.h>4,b=B0,m=Math.max(b.w,b.h)*.03+1;
+  return`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${b.x0-m} ${-(b.y0+b.h)-m} ${b.w+2*m} ${b.h+2*m}" style="width:100%;max-height:${strip?120:460}px;background:#fff">${list.map(z=>`<polygon fill="none" stroke="${z.color}" stroke-width="${z.size===P.sample?2.4:1.2}" vector-effect="non-scaling-stroke" points="${z.poly.map(([x,y])=>x.toFixed(2)+','+(-y).toFixed(2)).join(' ')}"><title>${esc(z.size)}</title></polygon>`).join('')}</svg>`}
 function nrMeasure(poly){ // vòng cạp, vòng gấu (theo đường cắt) và dài giữa thân, rập đã dựng đứng
   const P=poly,N=noNotch(poly),ext=f=>P.reduce((b,p,i)=>f(p)>f(P[b])?i:b,0);
   const tl=ext(([x,y])=>y-x),tr=ext(([x,y])=>x+y),bl=ext(([x,y])=>-x-y),br=ext(([x,y])=>x-y);
@@ -1919,7 +1925,7 @@ function nrCompare(list){
   if(!S)return'<p class="muted">Chưa có bảng thông số. Bấm "Thêm thông số (Excel/PDF)" ở trên.</p>';
   if(!F||!B||qtyFromName(F.name)>1||qtyFromName(B.name)>1)return'<p class="muted">App mới tự đối chiếu bước nhảy cho dạng váy 1 thân trước + 1 thân sau. Mã này xem bảng kích thước bên dưới và tab Kiểm rập.</p>';
   const u=S.cm?1:2.54,M=p=>Object.fromEntries(p.sizes.map(z=>[z.size,nrMeasure(z.poly)])),f=M(F),b=M(B);
-  const row=re=>S.rows.find(r=>re.test(r.en));
+  const row=re=>S.rows.find(r=>re.test(r.src||r.en));
   const items=[['Vòng eo (cạp trước + sau)',row(/waist circumference.*extended/i)||row(/waist circumference/i),z=>f[z]?.top+b[z]?.top],
     ['Vòng gấu (trước + sau)',row(/sweep/i),z=>f[z]?.hem+b[z]?.hem],
     ['Dài giữa trước',row(/\bcf\b.*length/i),z=>f[z]?.mid],['Dài giữa sau',row(/\bcb\b.*length/i),z=>b[z]?.mid]].filter(x=>x[1]);
@@ -1932,7 +1938,7 @@ function nrCompare(list){
 function paneNR(P){if(!dxfList().length){P.innerHTML='<p class="muted">Chưa có mẫu rập DXF. Tải DXF và file RUL cùng tên ở tab Tài liệu.</p>';return}
   const sel=srcSelect(),list=nrPieces(),sizes=[...new Set(list.flatMap(p=>p.sizes.map(z=>z.size)))],S=spec();
   P.innerHTML=`<div class="row">${sel}<label class="btn">Thêm thông số (Excel/PDF)<input type="file" id="specfile" accept=".xlsx,.xls,.pdf" hidden></label><label>Cách chồng <select id="nralign"><option value="cad" ${nrAlign==='cad'?'selected':''}>Theo gốc nhảy (như CAD)</option><option value="mid" ${nrAlign==='mid'?'selected':''}>Theo giữa cạp</option></select></label></div>
-  ${sizes.length<2?'<p class="note">Mẫu này mới có một cỡ. Cần file .RUL cùng tên với DXF để hiện hình nhảy rập; bảng thông số không tự sinh được điểm nhảy.</p>':''}
+  ${cur.nrok?.[pick]?'':'<p class="note">Chưa nhảy rập, đang hiện cỡ gốc. Bấm "Xác nhận nhảy rập" để nhảy.</p>'}
   <div class="row">${sizes.map((z,i)=>`<label class="sz" style="color:${NR_COL[i%NR_COL.length]};font-weight:700"><input type="checkbox" data-nrsz="${esc(z)}" ${nrOff[z]?'':'checked'}> ${esc(z)}${z===list[0]?.sample?' (cỡ gốc)':''}</label>`).join('')}</div>
   ${list.map((p,i)=>`<div class="card"><div class="row between"><h3>${esc(p.name)}</h3><span><button class="btn sm" data-vrot="${esc(p.name)}">⟳ Xoay</button> <button class="btn sm" data-nrpng="${i}">Tải hình PNG</button></span></div>${nrSVG(p)}
     <details><summary>Kích thước từng cỡ (cm)</summary><div class="scroll"><table><tr><th></th>${p.sizes.map(z=>`<th>${esc(z.size)}</th>`).join('')}</tr>${[['Rộng','w'],['Cao','h']].map(([t,k])=>`<tr><td>${t}</td>${p.sizes.map(z=>`<td class="n">${fmt(Engine.bbox(z.poly)[k],1)}</td>`).join('')}</tr>`).join('')}</table></div></details></div>`).join('')}
@@ -1952,15 +1958,15 @@ document.addEventListener('click',e=>{const i=e.target.dataset?.nrpng;if(i==null
 <script>
 // ---------- NHẢY THEO QUY ƯỚC (1 cỡ + bảng thông số) & XUẤT DXF+RUL ----------
 const AG=[['nw','Rộng cổ',/neck width/i],['fd','Sâu cổ trước',/front neck drop/i],['bd','Sâu cổ sau',/back neck drop/i],['ah','Sâu nách',/armhole depth/i],['fb','Ngang ngực thân trước',/front bust/i],['bb','Ngang ngực thân sau',/back bust/i],['sw','Ngang gấu (1 thân)',/sweep/i],['fl','Dài thân trước',/length.*\bcf\b|\bcf\b\)|@ CF/i],['bl','Dài thân sau',/@ CB|\bcb\b\)/i],['ua','Bắp tay (đo nửa vòng)',/upper ?arm/i],['so','Cửa tay (đo nửa vòng)',/sleeve opening/i],['sl','Dài tay',/sleeve length/i],['cn','Dài chun cổ',/neck opening/i],['ct','Dài chun tay',/sleeve opening/i,2],['np','Dài nẹp',/placket length/i]];
-const agKey=()=>pick, agGet=()=>cur.auto?.[agKey()];
+const agKey=()=>pick, agGet=()=>cur.nrok?.[pick]?cur.auto?.[agKey()]:undefined;
 function agDraft(){const S=spec(),base=cur.files.find(f=>(f.rel||f.name)===pick)?.sample||onePerName(pick)[0]?.p.size;
-  const a=cur.agd?.[pick]||agGet();if(a)return a;const sizes=S?S.sizes:['XS','S','M','L','XL'];
+  const a=cur.agd?.[pick]||cur.auto?.[pick];if(a)return a;const sizes=S?S.sizes:['XS','S','M','L','XL'];
   return{sizes,sample:sizes.includes(base)?base:sizes[Math.floor((sizes.length-1)/2)],cm:S?!!S.cm:true,v:agFill(sizes,sizes.includes(base)?base:sizes[Math.floor((sizes.length-1)/2)])}}
 function agFill(sizes,sample){const S=spec(),v={},m=S?S.sizes.indexOf(sample):-1;
-  for(const[k,,re,mul=1]of AG){const r=S?.rows.find(r=>re.test(r.en));v[k]=sizes.map((z,i)=>{if(!r||m<0||!r.v[i]||!r.v[m])return 0;return+((val(r.v[i])-val(r.v[m]))*mul).toFixed(4)})}return v}
+  for(const[k,,re,mul=1]of AG){const r=S?.rows.find(r=>re.test(r.src||r.en));v[k]=sizes.map((z,i)=>{if(!r||m<0||!r.v[i]||!r.v[m])return 0;return+((val(r.v[i])-val(r.v[m]))*mul).toFixed(4)})}return v}
 function agAnchors(name,poly,rot,d,n){const c=Math.cos(rot),s=Math.sin(rot),P=poly.map(([x,y])=>[x*c-y*s,x*s+y*c]),b=Engine.bbox(P),N=bare(name),u=d.cm?1:2.54;
   const g=k=>(d.v[k]?.[n]||0)*u,ext=f=>P.reduce((a,p,i)=>f(p)>f(P[a])?i:a,0),tl=ext(([x,y])=>y-x),tr=ext(([x,y])=>x+y),bl=ext(([x,y])=>-x-y),br=ext(([x,y])=>x-y),out=[];
-  const add=(p,dx,dy)=>out.push({p,d:[dx*c+dy*s,-dx*s+dy*c]});
+  const add=(p,dx,dy)=>out.push({q:p,p,d:[dx*c+dy*s,-dx*s+dy*c]});
   const under=(i,j,sgn)=>{const a=P[i],e=P[j],L=Math.hypot(e[0]-a[0],e[1]-a[1])||1;let best=null,bd=2;
     for(const step of[1,-1]){const path=[];for(let k=i;k!==j;k=(k+step+P.length)%P.length)path.push(P[k]);if(path.some(p=>sgn*(p[0]-(b.x0+b.w/2))<0))continue;
       for(const p of path){const t=(e[1]-a[1])*(p[0]-a[0])-(e[0]-a[0])*(p[1]-a[1]),o=Math.abs(t)/L;if(o>bd&&sgn*(p[0]-(a[0]+(e[0]-a[0])*(p[1]-a[1])/((e[1]-a[1])||1)))>0){bd=o;best=p}}}return best};
@@ -1973,12 +1979,13 @@ function agAnchors(name,poly,rot,d,n){const c=Math.cos(rot),s=Math.sin(rot),P=po
     const w=g(back?'bb':'fb')/2,ul=under(tl,bl,-1),ur=under(tr,br,1);if(ul)add(ul,-w,nd-g('ah'));if(ur)add(ur,w,nd-g('ah'))}
   else if(/TAY/.test(N)){const up=g('ua'),op=g('so'),len=g('sl'),ul=under(tl,bl,-1),ur=under(tr,br,1),t=ul&&ur?up/2:up;
     add(P[tl],-t,0);add(P[tr],t,0);add(P[bl],-op,-len);add(P[br],op,-len);if(ul)add(ul,-up,0);if(ur)add(ur,up,0)}
-  const back=([x,y])=>[x*c+y*s,-x*s+y*c];return out.map(o=>({p:back(o.p),d:o.d}))}
+  const back=([x,y])=>[x*c+y*s,-x*s+y*c];return out.map(o=>({q:o.q,p:back(o.p),d:o.d}))}
 function agRule(d,p,rot){const per=d.sizes.map((_,n)=>agAnchors(p.name,p.poly,rot,d,n)),marks=per[0].map((a,i)=>({rule:i+1,p:a.p})),rules={};
   marks.forEach((m,i)=>rules[i+1]=per.map(a=>a[i].d));return{marks,rul:{sizes:d.sizes,rules}}}
-const agRot=(p)=>viewAngle(p.poly)+(((cur.tk||{})[pick+'|'+p.name]||{}).rot||0)*Math.PI/180;
+const agRot=(p)=>viewAngle(p.poly)+(((cur.tk||{})[pick+'|'+p.name]||{}).r2||0)*Math.PI/180;
 const nrPieces0=nrPieces;
-nrPieces=function(){const d=agGet();if(!d)return nrPieces0();
+nrPieces=function(){if(!cur.nrok?.[pick])return nrPieces0().map(p=>({...p,sizes:[p.sizes.find(z=>z.size===p.sample)||p.sizes[Math.floor(p.sizes.length/2)]]}));
+  const d=agGet();if(!d)return nrPieces0();
   return onePerName(pick).map(({p})=>{const rot=agRot(p),c=Math.cos(rot),s=Math.sin(rot),o=p.off||[0,0],{marks,rul}=agRule(d,p,rot),g=Engine.gradePoly(p.poly,marks,rul);
     return{name:p.name,sample:d.sample,sizes:d.sizes.map((size,i)=>({size,poly:g.polys[i].map(([x,y])=>[(x+o[0])*c-(y+o[1])*s,(x+o[0])*s+(y+o[1])*c])}))}})};
 // Xuất: giữ nguyên DXF gốc, chỉ gắn điểm nhảy + tên bảng nhảy (cấu trúc AAMA như file Lectra)
@@ -1987,19 +1994,20 @@ const dg=(e,c)=>e.a.find(x=>x[0]===c)?.[1];
 const ent=(t,...a)=>({t,a:[[0,t],...a]});
 function dxfOut(E){return E.map(e=>e.a.map(([c,v])=>c+'\r\n'+v).join('\r\n')).join('\r\n')+'\r\n'}
 function mkGraded(text,o){ // o: {name, sample, sizes, keep(block), delta(block,x,y,layer)->[[dx,dy]] | null, th}
-  const E=dxfEnts(text),out=[],rules=[],ids=new Map(),head={'Sample Size':o.sample,'Grade Rule Table':o.name},seen=new Set();let sec='',blk=null,body=[];
+  const E=dxfEnts(text),out=[],rules=[],ids=new Map(),head={'Style Name':o.name,'Sample Size':o.sample,'Grade Rule Table':o.name},seen=new Set();let sec='',blk=null,body=[];
   const rule=d=>{const key=d.map(a=>a.map(v=>v.toFixed(3)).join()).join(';');if(!ids.has(key)){rules.push(d);ids.set(key,rules.length)}return ids.get(key)};
   const txt=(s,x,y,layer)=>ent('TEXT',[8,layer],[10,x],[20,y],[40,o.th],[1,s]);
   const flush=end=>{const name=dg(blk,2);if(o.keep(name)){
       if(o.delta){body=body.filter(e=>!(e.t==='TEXT'&&/^#\s*-?\d/.test(dg(e,1))));
-        const pts=new Map(),has=new Set(),add=(x,y,layer,corner)=>{const k=(+x).toFixed(2)+','+(+y).toFixed(2);if(!pts.has(k))pts.set(k,{x,y,layer,corner})};let pl=null;
-        for(const e of body){if(e.t==='POLYLINE')pl=dg(e,8);else if(e.t==='SEQEND')pl=null;
-          else if(e.t==='VERTEX')add(dg(e,10),dg(e,20),pl,true);
-          else if(e.t==='LWPOLYLINE'){const X=e.a.filter(a=>a[0]===10),Y=e.a.filter(a=>a[0]===20);X.forEach((a,i)=>add(a[1],Y[i][1],dg(e,8),true))}
-          else if(e.t==='LINE'){add(dg(e,10),dg(e,20),dg(e,8));add(dg(e,11),dg(e,21),dg(e,8))}
-          else if(e.t==='POINT'){const L=dg(e,8);if(L==='2'||L==='3')has.add((+dg(e,10)).toFixed(2)+','+(+dg(e,20)).toFixed(2));add(dg(e,10),dg(e,20),L==='2'||L==='3'?'1':L)}}
-        for(const[k,p]of pts){const d=o.delta(name,+p.x,+p.y,p.layer);if(!d)continue;
-          if(p.corner&&!has.has(k))body.push(ent('POINT',[8,'2'],[10,p.x],[20,p.y]));body.push(txt('# '+rule(d),p.x,p.y,p.layer||'1'))}
+        const key=(x,y)=>(+x).toFixed(2)+','+(+y).toFixed(2),lay=new Map(),has=new Set();let pl=null;
+        for(const e of body){if(e.t==='POLYLINE')pl=dg(e,8);else if(e.t==='VERTEX'){const k=key(dg(e,10),dg(e,20));if(pl==='1'||!lay.has(k))lay.set(k,pl)}else if(e.t==='LINE'){lay.set(key(dg(e,10),dg(e,20)),dg(e,8));lay.set(key(dg(e,11),dg(e,21)),dg(e,8))}else if(e.t==='POINT'&&/^[23]$/.test(dg(e,8)))has.add(key(dg(e,10),dg(e,20)))}
+        const nb=[],label=(x,y,L)=>{const d=o.delta(name,+x,+y,L);if(d)nb.push(txt('# '+rule(d),x,y,L))},need=(x,y,L)=>{const k=key(x,y);if(!has.has(k)){has.add(k);nb.push(ent('POINT',[8,'2'],[10,x],[20,y]));label(x,y,L)}};let wait=[];
+        for(const e of body){nb.push(e);
+          if(e.t==='POINT'&&/^[23]$/.test(dg(e,8)))label(dg(e,10),dg(e,20),lay.get(key(dg(e,10),dg(e,20)))||'1');
+          else if(e.t==='POLYLINE')pl=dg(e,8);else if(e.t==='VERTEX')wait.push([dg(e,10),dg(e,20),pl]);
+          else if(e.t==='SEQEND'){wait.forEach(w=>need(...w));wait=[]}
+          else if(e.t==='LINE'){need(dg(e,10),dg(e,20),dg(e,8));need(dg(e,11),dg(e,21),dg(e,8))}}
+        body=nb;
         for(const e of body)if(e.t==='TEXT'&&/^size\s*:/i.test(dg(e,1)))e.a=e.a.map(a=>a[0]===1?[1,'Size: '+o.sample]:a)}
       out.push(blk,...body,end)}blk=null;body=[]};
   for(const e of E){
@@ -2008,12 +2016,12 @@ function mkGraded(text,o){ // o: {name, sample, sizes, keep(block), delta(block,
     if(blk){e.t==='ENDBLK'?flush(e):body.push(e);continue}
     if(sec==='ENTITIES'){
       if(e.t==='INSERT'&&!o.keep(dg(e,2)))continue;
-      if(e.t==='TEXT'){const m=/^\s*(sample size|grade rule table)\s*:/i.exec(dg(e,1)||'');if(m){const k=Object.keys(head).find(k=>k.toLowerCase()===m[1].toLowerCase());seen.add(k);e.a=e.a.map(a=>a[0]===1?[1,k+': '+head[k]]:a)}}
+      if(e.t==='TEXT'){const m=/^\s*(style name|sample size|grade rule table)\s*:/i.exec(dg(e,1)||'');if(m){const k=Object.keys(head).find(k=>k.toLowerCase()===m[1].toLowerCase());seen.add(k);e.a=e.a.map(a=>a[0]===1?[1,k+': '+head[k]]:a)}}
       if(e.t==='ENDSEC'){Object.keys(head).filter(k=>!seen.has(k)).forEach((k,i)=>out.push(txt(k+': '+head[k],'0.00',String(-i*10),'1')));sec=''}}
     out.push(e)}
   return{dxf:dxfOut(out),rules}}
 function mkRul(o,rules){const d=new Date(),R=['ANSI/AAMA VERSION: 1.0.0','AUTHOR: '+(o.author||'LECTRA'),'CREATION DATE: '+[d.getDate(),d.getMonth()+1,d.getFullYear()%100].map(n=>String(n).padStart(2,'0')).join('-'),'CREATION TIME: '+d.toTimeString().slice(0,5),'UNITS: '+(o.inch?'ENGLISH':'METRIC'),'GRADE RULE TABLE: '+o.name,'NUMBER OF SIZES: '+o.sizes.length,'SIZE LIST: '+o.sizes.join(' '),'SAMPLE SIZE: '+o.sample];
-  rules.forEach((r,i)=>{R.push('RULE: DELTA '+(i+1));R.push(r.map(a=>a.map(v=>v.toFixed(3).padStart(10)).join(', ')).join(''))});R.push('END');return R.join('\r\n')+'\r\n'}
+  rules.forEach((r,i)=>{R.push('RULE: DELTA '+(i+1));R.push(r.map(a=>a.map(v=>'     '+v.toFixed(3)).join(',')).join(''))});R.push('END');return R.join('\r\n')+'\r\n'}
 // g: các chi tiết [{tf, full, polys}] đã nhảy
 function ruleDelta(g,bi){return(block,x,y,layer)=>{const p=g.get(block);if(!p)return null;const{k,turn,off}=p.tf,c=Math.cos(turn),s=Math.sin(turn),n=p.polys.length;
   if(layer==='7')return Array.from({length:n},()=>[0,0]);
@@ -2022,16 +2030,17 @@ function ruleDelta(g,bi){return(block,x,y,layer)=>{const p=g.get(block);if(!p)re
   const j=(at+1)%B.length,unit=k===2.54?2.54:0.1;
   return p.polys.map(P=>{const ax=P[at][0]-p.polys[bi][at][0],ay=P[at][1]-p.polys[bi][at][1],dx=ax+(P[j][0]-p.polys[bi][j][0]-ax)*u,dy=ay+(P[j][1]-p.polys[bi][j][1]-ay)*u;return[(dx*c-dy*s)/unit,(dx*s+dy*c)/unit]})}}
 async function expFiles(only,name){const f=cur.files.find(f=>(f.rel||f.name)===pick),st=n=>n.replace(/\.\w+$/,'').toLowerCase(),rf=cur.files.find(x=>/\.rul$/i.test(x.name)&&st(x.name)===st(f.name));
-  const read=async x=>(await DB.get('files',x.id)).blob.text(),d=agGet(),text=await read(f),r=Engine.parseDXF(text,f.unit||'',!d&&rf?await read(rf):null);
+  const read=async x=>readTxt((await DB.get('files',x.id)).blob),d=agGet(),text=await read(f),r=Engine.parseDXF(text,f.unit||'',!d&&rf?await read(rf):null);
   const blocks=new Set(r.pieces.filter(p=>!only||p.name===only).map(p=>p.tf.block)),keep=b=>!only||blocks.has(b);
-  if(!d){if(!rf)throw new Error('Mã này chưa nhảy cỡ. Hãy bấm "Nhảy rập theo quy ước" trước.');
+  if(!d){if(!rf)throw new Error('Mã này chưa nhảy cỡ. Hãy bấm "Xác nhận nhảy rập" trước.');
     const x=mkGraded(text,{name,sample:r.sample,keep,th:'8.00'});return{dxf:x.dxf,rul:(await read(rf)).replace(/(GRADE RULE TABLE\s*:)[^\r\n]*/i,(m,a)=>a+' '+name)}}
   const g=new Map();for(const p of r.pieces){const{marks,rul}=agRule(d,{name:p.name,poly:p.full},agRot(p));g.set(p.tf.block,{tf:p.tf,full:p.full,polys:Engine.gradePoly(p.full,marks,rul).polys})}
   // gradePoly có thể chèn thêm đỉnh tại điểm ghim: dùng đường cỡ gốc đã chèn làm chuẩn
   const bi=d.sizes.indexOf(d.sample);for(const q of g.values())q.full=q.polys[bi];
   const inch=r.pieces[0].tf.k===2.54,o={name,sample:d.sample,sizes:d.sizes,keep,inch,th:inch?'0.30':'8.00'},x=mkGraded(text,{...o,delta:ruleDelta(g,bi)});
+  if(!x.rules.some(r=>r.some(a=>a.some(v=>Math.abs(v)>0.001))))throw new Error('Chưa xuất: bước nhảy toàn số 0 ('+(only||'cả mã')+'). Kiểm tra bảng bước nhảy.');
   return{dxf:x.dxf,rul:mkRul(o,x.rules)}}
-async function expZip(only){try{const name=safe(pick.split('/').pop().replace(/\.dxf$/i,'')+' - NHAY'+(only?' - '+only:'')),x=await expFiles(only,name),z=new JSZip();z.file(name+'.dxf',renDxf(x.dxf));z.file(name+'.rul',x.rul);download(await z.generateAsync({type:'blob'}),name+'.zip');toast('Đã xuất. Giải nén để DXF và RUL nằm cùng thư mục rồi mới nhập vào CAD.')}catch(e){toast(e.message,true)}}
+async function expZip(only){if(!cur.nrok?.[pick])return toast('Hãy bấm "Xác nhận nhảy rập" trước khi xuất.',true);try{const name=safe(noCJK(pick.split('/').pop().replace(/\.dxf$/i,''))+' - NHAY'+(only?' - '+only:'')),x=await expFiles(only,name),z=new JSZip();x.dxf=renDxf(x.dxf);z.file(name+' - XEM LONG SIZE.dxf',nestDxf(x));z.file(name+'.dxf',x.dxf);z.file(name+'.rul',x.rul);download(await z.generateAsync({type:'blob'}),name+'.zip');toast('Đã xuất. Giải nén để DXF và RUL nằm cùng thư mục rồi mới nhập vào CAD.')}catch(e){toast(e.message,true)}}
 function agCard(){const d=agDraft();return`<div class="card" id="agc"><h3>Nhảy rập theo quy ước (file 1 cỡ + bảng thông số)</h3>
  <p class="muted">Mỗi ô là số chênh so với cỡ gốc (${d.cm?'cm':'inch'}), lấy sẵn từ bảng thông số và sửa được. Ghim tại giữa cổ. Thông số có chun/smock là số thành phẩm, hãy kiểm lại bước trên rập trước khi cắt.</p>
  <div class="row"><label>Các cỡ <input id="agsz" value="${esc(d.sizes.join(' '))}"></label><label>Cỡ gốc <select id="agbase">${d.sizes.map(z=>`<option ${z===d.sample?'selected':''}>${esc(z)}</option>`).join('')}</select></label><label>Đơn vị <select id="agcm"><option value="1" ${d.cm?'selected':''}>cm</option><option value="" ${d.cm?'':'selected'}>inch</option></select></label></div>
@@ -2045,17 +2054,22 @@ paneNR=function(P){paneNR0(P);if(!dxfList().length)return;
   if(!graded){P.querySelector('.note')?.remove();P.querySelector('.row').insertAdjacentHTML('afterend',agCard())}};
 document.addEventListener('click',async e=>{const t=e.target;if(!cur)return;
   if(t.id==='expall')expZip();else if(t.dataset?.exp)expZip(t.dataset.exp);
-  else if(t.id==='agrun'){const d=agDraft();const old=cur.auto?.[pick];try{(cur.auto||={})[pick]=d;nrPieces()}catch(x){cur.auto[pick]=old;return toast(x.message,true)}delete cur.agd?.[pick];(cur.ok||={})[pick]=new Date().toLocaleString('vi-VN');await save();renderMain();toast('Đã nhảy rập theo bước nhảy trong bảng.')}
-  else if(t.id==='agoff'){delete cur.auto[pick];delete cur.ok?.[pick];delete cur.agd?.[pick];await save();renderMain()}});
+  else if(t.id==='agrun'){const d=agDraft(),old=cur.auto?.[pick],was=cur.nrok?.[pick],undo=()=>{(cur.auto||={})[pick]=old;cur.nrok[pick]=was};let r;
+    try{(cur.auto||={})[pick]=d;(cur.nrok||={})[pick]=true;nrPieces();r=agCheck()}catch(x){undo();return toast(x.message,true)}
+    const loi=r?r.rows.filter(x=>x.label.startsWith('LỖI')):[];
+    if(loi.length){undo();return toast('Không nhảy: '+loi.map(x=>x.name+' – '+x.label).join('; '),true)}
+    if(r&&(r.bad||r.todo)&&!confirm(`Kiểm tra rập: ${r.bad} mục SAI thông số, ${r.todo} chi tiết chưa nhảy được. Vẫn nhảy để xem?`)){undo();return}
+    delete cur.agd?.[pick];(cur.ok||={})[pick]=new Date().toLocaleString('vi-VN');await save();renderMain();toast('Đã nhảy rập. Xem bảng "Kiểm tra sau khi nhảy".')}
+  else if(t.id==='agoff'){delete cur.auto?.[pick];delete cur.nrok?.[pick];delete cur.ok?.[pick];delete cur.agd?.[pick];await save();renderMain()}});
 document.addEventListener('change',async e=>{const t=e.target;if(!cur||!t.closest?.('#agc'))return;const d=structuredClone(agDraft());
   if(t.dataset.ag){const[k,i]=t.dataset.ag.split(',');(d.v[k]||=[])[+i]=val(t.value.replace(/^-/,''))*(t.value.trim()[0]==='-'?-1:1)||0}
   else{if(t.id==='agsz'){d.sizes=t.value.split(/[\s,;]+/).filter(Boolean);if(!d.sizes.includes(d.sample))d.sample=d.sizes[0]}if(t.id==='agbase')d.sample=t.value;if(t.id==='agcm')d.cm=!!t.value;d.v=agFill(d.sizes,d.sample)}
-  (cur.agd||={})[pick]=d;await save();renderMain()});
+  (cur.agd||={})[pick]=d;delete cur.nrok?.[pick];await save();renderMain()});
 </script>
 <script>
 // ---------- TỰ ĐỘNG NHẢY + ĐỐI CHIẾU ----------
 function agReport(){const d=agGet(),S=spec();if(!d)return'';
-  const used=new Set(),rows=AG.map(([k,t,re])=>{const r=S?.rows.find(r=>re.test(r.en));if(r)used.add(r);const moved=(d.v[k]||[]).some(x=>x);return`<tr><td>${t}</td><td>${r?esc(r.en):'<span class="warn">Không tìm thấy trong bảng thông số</span>'}</td><td>${(d.v[k]||[]).map((x,i)=>esc(d.sizes[i])+': '+(x>0?'+':'')+x).join(' · ')}${r&&!moved?' (không đổi)':''}</td></tr>`}).join('');
+  const used=new Set(),rows=AG.map(([k,t,re])=>{const r=S?.rows.find(r=>re.test(r.src||r.en));if(r)used.add(r);const moved=(d.v[k]||[]).some(x=>x);return`<tr><td>${t}</td><td>${r?esc(r.en):'<span class="warn">Không tìm thấy trong bảng thông số</span>'}</td><td>${(d.v[k]||[]).map((x,i)=>esc(d.sizes[i])+': '+(x>0?'+':'')+x).join(' · ')}${r&&!moved?' (không đổi)':''}</td></tr>`}).join('');
   const src=onePerName(pick),pcs=nrPieces().map(p=>{const N=bare(p.name),name=p.name,sz=z=>{const b=Engine.bbox(z.poly);return[b.w,b.h]},a=p.sizes.map(sz),moved=a.some(x=>Math.abs(x[0]-a[0][0])>.05||Math.abs(x[1]-a[0][1])>.05);
     const note=!moved?'<span class="warn">Chưa nhảy, kiểm tra tay</span>':/CHUN CO|CO NGAN|TAY(?!.*CHUN)/.test(N)&&!/CHUN TAY/.test(N)?'<span class="warn">Đã nhảy, cần soát lại</span>':'Đã nhảy';
     return`<tr><td>${esc(name)}</td><td>${note}</td></tr>`}).join('');
@@ -2065,11 +2079,8 @@ function agReport(){const d=agGet(),S=spec();if(!d)return'';
   ${rest.length?`<p class="muted">Dòng có nhảy trong bảng khách nhưng app chưa dùng: ${rest.map(r=>esc(r.vi||r.en)).join('; ')}.</p>`:''}</div>`}
 const paneNR1=paneNR;
 paneNR=function(P){
-  if(dxfList().length){if(!dxfList().includes(pick))pick=dxfList()[0];const L=onePerName(pick),one=new Set(L.flatMap(x=>x.list.map(q=>q.size))).size<2,S=spec();
-    if(one&&S&&!agGet()&&!cur.autoOff?.[pick]){const base=cur.files.find(f=>(f.rel||f.name)===pick)?.sample||L[0]?.p.size;
-      if(S.sizes.includes(base)){try{(cur.auto||={})[pick]=agDraft();nrPieces();save();toast('Đã tự động nhảy rập theo bảng thông số, cỡ gốc '+base+'.')}catch(e){delete cur.auto[pick];toast('Không tự nhảy được: '+e.message,true)}}}}
   paneNR1(P);const c=P.querySelector('#agc');if(!c)return;
-  if(!agGet())c.insertAdjacentHTML('afterbegin','<p class="note">'+(spec()?'Kiểm tra "Cỡ gốc" bên dưới rồi bấm nút nhảy rập.':'Bấm "Thêm thông số" để app tự nhảy.')+'</p>');
+  if(!agGet())c.insertAdjacentHTML('afterbegin','<p class="note">'+(spec()?'Kiểm tra "Cỡ gốc" bên dưới rồi bấm "Xác nhận nhảy rập".':'Bấm "Thêm thông số" rồi bấm "Xác nhận nhảy rập".')+'</p>');
   else c.insertAdjacentHTML('beforebegin',agReport())};
 document.addEventListener('click',e=>{if(!cur)return;if(e.target.id==='agoff')(cur.autoOff||={})[pick]=true;if(e.target.id==='agrun'&&cur.autoOff)delete cur.autoOff[pick]},true);
 </script>
@@ -2077,13 +2088,13 @@ document.addEventListener('click',e=>{if(!cur)return;if(e.target.id==='agoff')(c
 // ---------- ĐỔI TÊN CHI TIẾT (Anh/Trung -> Việt không dấu) + XÁC NHẬN NHẢY ----------
 async function readTxt(blob){const b=await blob.arrayBuffer();try{return new TextDecoder('utf-8',{fatal:true}).decode(b)}catch(e){return new TextDecoder('gb18030').decode(b)}}
 const TD=Object.entries({'collar stand':'CHAN CO','front body':'THAN TRUOC','back body':'THAN SAU','pocket bag':'LOT TUI','pocket flap':'NAP TUI','waist ?band':'CAP','front':'TRUOC','back':'SAU','body':'THAN','bodice':'THAN','sleeve':'TAY','collar':'CO','neck(line)?':'CO','cuff':'BO TAY','pocket':'TUI','placket':'NEP','facing':'DAP','lining':'LOT','interlining':'MEX','fusible':'MEX','hem':'GAU','elastic':'CHUN','binding':'VIEN','piping':'VIEN','yoke':'CAU VAI','ruffle':'BEO','frill':'BEO','strap':'DAY','loop':'DIA','fly':'MOI QUAN','hood':'MU','belt':'DAI LUNG','side':'SUON','cent(er|re)':'GIUA','upper|top':'TREN','under|lower|bottom':'DUOI','left':'TRAI','right':'PHAI','outer':'NGOAI','inner':'TRONG','tie':'DAY BUOC','flap':'NAP','gusset':'DEM DAY','skirt':'VAY','pant|trouser':'QUAN','waist':'EO','shoulder':'VAI','band':'DAI','panel|piece':'',
-'前片':'THAN TRUOC','后片|後片':'THAN SAU','大身':'THAN','袖口':'BO TAY','袖':'TAY','领座|下领':'CHAN CO','领|領':'CO','口袋|袋':'TUI','袋布':'LOT TUI','袋盖':'NAP TUI','门襟|門襟':'NEP','贴|貼':'DAP','里布|里':'LOT','衬|襯':'MEX','橡筋|松紧|丈根':'CHUN','腰头|腰頭':'CAP','下摆|下擺':'GAU','帽':'MU','带|帶':'DAY','前':'TRUOC','后|後':'SAU','左':'TRAI','右':'PHAI','上':'TREN','下':'DUOI','内|內':'TRONG','外':'NGOAI','侧|側':'SUON','中':'GIUA','滚边|包边|滾邊':'VIEN','荷叶边':'BEO','裙':'VAY','裤|褲':'QUAN','过肩|育克':'CAU VAI','片':''});
+'前片':'THAN TRUOC','后片|後片':'THAN SAU','大身':'THAN','袖口':'BO TAY','袖':'TAY','领座|下领':'CHAN CO','领|領':'CO','口袋|袋':'TUI','袋布':'LOT TUI','袋盖':'NAP TUI','门襟|門襟':'NEP','贴|貼':'DAP','里布|里':'LOT','衬|襯':'MEX','橡筋|松紧|丈根':'CHUN','腰头|腰頭':'CAP','下摆|下擺':'GAU','帽':'MU','带|帶':'DAY','前':'TRUOC','后|後':'SAU','左':'TRAI','右':'PHAI','上':'TREN','下':'DUOI','内|內':'TRONG','外':'NGOAI','侧|側':'SUON','中':'GIUA','滚边|包边|滾邊':'VIEN','荷叶边':'BEO','裙':'VAY','裤|褲':'QUAN','过肩|育克':'CAU VAI','片':'','大身前片':'THAN TRUOC','大身后片':'THAN SAU','荷叶':'BEO','门禁':'NEP','挂面':'DAP NEP','里襟|底襟':'NEP TRONG','腰带':'DAY LUNG','织带':'DAY DET','花边':'REN','蝴蝶结':'NO','橡根':'CHUN','主身':'THAN','拼':'PHOI','袋唇':'CO TUI','产前样|样板|纸样|裁片|净样|毛样':'','self':'VAI CHINH','contrast':'VAI PHOI','main':'CHINH','zip(per)?':'KHOA','button':'CUC','vent':'XE','smock(ing)?':'NHUN','tier':'TANG','bow':'NO','casing':'LUON CHUN','draw ?(cord|string)':'DAY RUT','tab':'CA','trim':'VIEN','cup':'MUT NGUC','lace':'REN','fold':'GAP','cut|sample|pattern|fabric|the|of':''});
 const noMark=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D');
 function viPiece(name){let s=noMark(name).replace(/（/g,'(').replace(/）/g,')');const qty=(s.match(/(?:^|[\s_(*×])[xX×*]\s?\d+/)||[''])[0].replace(/\D/g,'');if(qty)s=s.replace(/[xX×*]\s?\d+/,' ');
   const hits=[];for(const[k,v]of TD.slice().sort((a,b)=>b[0].split('|')[0].length-a[0].split('|')[0].length)){const zh=/[^\x00-\x7f]/.test(k),re=new RegExp(zh?'(?:'+k+')':'(?<![a-z])(?:'+k+')(?:s|es)?(?![a-z])','i');let m;while((m=re.exec(s))){hits.push([m.index,v]);s=s.slice(0,m.index)+'\u0001'.repeat(m[0].length)+s.slice(m.index+m[0].length)}}
   if(!hits.length)return noMark(name).toUpperCase().trim();
   let t=hits.sort((a,b)=>b[0]-a[0]).map(h=>h[1]).filter(Boolean).join(' ');if(/^(TRUOC|SAU)\b/.test(t))t='THAN '+t;
-  const rest=s.replace(/\u0001/g,' ').replace(/[_\-()]+/g,' ').replace(/\s+/g,' ').trim().toUpperCase();return[t,rest,qty&&'X'+qty].filter(Boolean).join(' ')}
+  const rest=s.replace(/\u0001/g,' ').replace(/[_\-()]+/g,' ').replace(/\s+/g,' ').trim().toUpperCase();return noCJK([t,rest,qty&&'X'+qty].filter(Boolean).join(' '))||'CHI TIET'}
 const origName=n=>Object.keys(cur.ren||{}).find(k=>cur.ren[k]===n)||n;
 async function renameAll(map){const olds=[...new Set(cur.pieces.filter(p=>p.src!=='manual').map(p=>p.name))],used=new Set(),step={};
   for(const o of olds){let n=(map[o]||o).trim(),i=2;const base=n;while(used.has(n))n=base+' '+i++;used.add(n);if(n!==o)step[o]=n}
@@ -2091,19 +2102,102 @@ async function renameAll(map){const olds=[...new Set(cur.pieces.filter(p=>p.src!
   cur.pieces.forEach(p=>{if(step[p.name])p.name=step[p.name]});
   const tk={};for(const[k,v]of Object.entries(cur.tk||{})){const i=k.lastIndexOf('|'),n=k.slice(i+1);tk[k.slice(0,i+1)+(step[n]||n)]=v}cur.tk=tk;
   await save();renderMain();toast(`Đã đổi tên ${Object.keys(step).length} chi tiết.`)}
-const parse0=Engine.parseDXF;Engine.parseDXF=(...a)=>{const r=parse0(...a);r.pieces.forEach(p=>{p.name=cur?.ren?.[p.name]||p.name});return r};
-function renDxf(dxf){if(!cur.ren)return dxf;const E=dxfEnts(dxf),map={},set=(e,c,v)=>e.a=e.a.map(a=>a[0]===c?[c,v]:a);let blk=null;
-  for(const e of E){if(e.t==='BLOCK')blk=e;else if(e.t==='ENDBLK')blk=null;else if(blk&&e.t==='TEXT'){const m=/^\s*piece name\s*:\s*(.*)$/i.exec(dg(e,1)||''),n=m&&cur.ren[m[1].trim()];if(n){set(e,1,'Piece Name: '+n);const old=dg(blk,2);map[old]=n+(/-[^-]*$/.exec(old)||[''])[0];set(blk,2,map[old])}}}
-  for(const e of E)if(e.t==='INSERT'&&map[dg(e,2)])set(e,2,map[dg(e,2)]);return dxfOut(E)}
+const parse0=Engine.parseDXF;Engine.parseDXF=(...a)=>{const r=parse0(...a);const seen={};r.pieces.forEach(p=>{const k=p.name+'|'+p.size,i=seen[k]=(seen[k]||0)+1;if(i>1)p.name+=' ('+i+')'});r.pieces.forEach(p=>{p.name=cur?.ren?.[p.name]||p.name});return r};
+const CJK=/[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef\u3000-\u303f]+/g,noCJK=s=>String(s??'').replace(CJK,' ').replace(/\s+/g,' ').trim();
+function renDxf(dxf){const E=dxfEnts(dxf),map=new Map(),used=new Set(),set=(e,c,v)=>e.a=e.a.map(a=>a[0]===c?[c,v]:a);let blk=null;
+  const put=(old,n)=>{let v=n,i=2;while(used.has(v))v=n+' '+i++;used.add(v);map.set(old,v)};
+  for(const e of E){if(e.t==='BLOCK')blk=e;else if(e.t==='ENDBLK')blk=null;else if(e.t==='TEXT'){let v=dg(e,1)||'';const m=/^\s*piece name\s*:\s*(.*)$/i.exec(v),n=m&&cur.ren?.[m[1].trim()];
+        if(n&&blk){v='Piece Name: '+n;put(dg(blk,2),n+(/-[^-]*$/.exec(dg(blk,2))||[''])[0])}set(e,1,noCJK(v))}}
+  for(const e of E)if(e.t==='BLOCK'&&!map.has(dg(e,2)))put(dg(e,2),noCJK(dg(e,2))||'CT');
+  for(const e of E)if(e.t==='BLOCK'||e.t==='INSERT')set(e,2,map.get(dg(e,2))||dg(e,2));return dxfOut(E)}
+function nestDxf(x){const c=Engine.parseDXF(x.dxf,'',x.rul);if(!c.sizes||c.sizes.length<2)throw new Error('Đọc lại file xuất chỉ thấy 1 cỡ, chưa xuất.');
+  const L=['0','SECTION','2','ENTITIES'],g=new Map(),col=[6,5,7,30,1,3,4,2,8];let ox=0;c.pieces.forEach(p=>{if(!g.has(p.name))g.set(p.name,[]);g.get(p.name).push(p)});
+  for(const l of g.values()){const P=l.map(q=>q.full.map(([a,b])=>[a+q.off[0],b+q.off[1]])),bb=Engine.bbox(P.flat());
+    P.forEach((pts,i)=>{const k=c.sizes.indexOf(l[i].size),s=String(l[i].size),cl=String(col[k%col.length]);L.push('0','POLYLINE','8',s,'62',cl,'66','1','70','1');pts.forEach(([a,b])=>L.push('0','VERTEX','8',s,'10',((a-bb.x0+ox)*10).toFixed(2),'20',((b-bb.y0)*10).toFixed(2)));L.push('0','SEQEND','8',s)});ox+=bb.w+10}
+  return L.concat(['0','ENDSEC','0','EOF']).join('\r\n')+'\r\n'}
+// ---------- BẢNG THÔNG SỐ THUẦN VIỆT ----------
+function viSpecs(){let n=0;for(const S of Object.values(cur.specs||{}))for(const r of S.rows){if(r.src!=null){r.vi=r.en;r.en=r.src;delete r.src;n++}else if(!r.vi){const v=viName(r.en);if(v&&v!==r.en){r.vi=v;n++}}}if(n)save()}
 function renCard(){const names=[...new Set(cur.pieces.filter(p=>p.src!=='manual').map(p=>p.name))];
   return`<details class="card" ${names.some(n=>viPiece(n)!==n)?'open':''}><summary><b>Đổi tên chi tiết sang tiếng Việt không dấu</b></summary><p class="muted">Kiểm tra cột tên mới, sửa nếu cần rồi bấm đổi tên. Từ app chưa biết được giữ nguyên.</p><div class="scroll"><table><tr><th>Tên đang dùng</th><th>Tên mới</th></tr>${names.map(n=>{const v=viPiece(n);return`<tr><td>${esc(n)}</td><td><input data-ren="${esc(n)}" value="${esc(v)}" style="width:100%;min-width:220px">${/[^\x00-\x7f]/.test(v)?'<span class="warn">Còn chữ chưa dịch</span>':''}</td></tr>`}).join('')}</table></div><button class="btn pri" id="renall">Đổi tên tất cả</button></details>`}
+const paneKR0=paneKR;paneKR=function(P){viSpecs();paneKR0(P)};
 const paneNR2=paneNR;
-paneNR=function(P){paneNR2(P);if(!dxfList().length)return;P.firstElementChild.insertAdjacentHTML('afterend',renCard());
+paneNR=function(P){viSpecs();paneNR2(P);if(!dxfList().length)return;
   const run=P.querySelector('#agrun');if(!run)return;run.textContent='Xác nhận và nhảy rập';
   run.insertAdjacentHTML('afterend',' <button class="btn" id="agreset">Lấy lại số từ bảng thông số</button>');
-  const ok=cur.ok?.[pick];run.parentElement.insertAdjacentHTML('afterend',cur.agd?.[pick]?'<p class="warn">Số đã sửa chưa được áp dụng. Bấm "Xác nhận và nhảy rập".</p>':ok?`<p class="ok">Đã xác nhận và nhảy rập lúc ${esc(ok)}.</p>`:'')};
+  const ok=cur.nrok?.[pick]&&cur.ok?.[pick];run.parentElement.insertAdjacentHTML('afterend',cur.agd?.[pick]?'<p class="warn">Số đã sửa chưa được áp dụng. Bấm "Xác nhận và nhảy rập".</p>':ok?`<p class="ok">Đã xác nhận và nhảy rập lúc ${esc(ok)}.</p>`:'')};
 document.addEventListener('click',async e=>{const t=e.target;if(!cur)return;
   if(t.id==='renall'){const m={};document.querySelectorAll('[data-ren]').forEach(i=>m[i.dataset.ren]=noMark(i.value));await renameAll(m)}
   else if(t.id==='agreset'){const d=structuredClone(agDraft());d.v=agFill(d.sizes,d.sample);(cur.agd||={})[pick]=d;await save();renderMain()}});
+</script>
+<script>
+// ---------- NÚT XANH "XÁC NHẬN NHẢY RẬP" + TỰ ĐỔI TÊN CHI TIẾT ----------
+const paneNR3=paneNR;
+paneNR=function(P){
+  paneNR3(P);const x=P.querySelector('#expall');if(x)x.insertAdjacentHTML('beforebegin','<button class="btn pri" id="agtop">Xác nhận nhảy rập</button> ')};
+document.addEventListener('click',async e=>{if(!cur||e.target.id!=='agtop')return;
+  const L=onePerName(pick),graded=!cur.auto?.[pick]&&new Set(L.flatMap(x=>x.list.map(q=>q.size))).size>1;
+  if(graded){(cur.nrok||={})[pick]=true;await save();renderMain();return toast('Đã hiện các cỡ nhảy theo file RUL.')}
+  const S=spec();if(!S)return toast('Chưa có bảng thông số. Bấm "Thêm thông số" trước.',true);
+  const chosen=cur.agd?.[pick]||cur.auto?.[pick],base=cur.files.find(f=>(f.rel||f.name)===pick)?.sample||L[0]?.p.size;
+  if(!chosen&&!S.sizes.includes(base)){(cur.agd||={})[pick]=agDraft();await save();renderMain();return toast('Hãy chọn "Cỡ gốc" trong bảng bước nhảy rồi bấm xác nhận lại.',true)}
+  document.querySelector('#agrun')?.click()});
+</script>
+<script>
+// ---------- TỰ ĐỘNG VIỆT HOÁ TÊN CHI TIẾT (mọi tab) ----------
+const VN=/^(?:ngh|ng|nh|ch|gh|gi|kh|ph|th|tr|qu|[bcdghklmnprstvx])?[aeiouy]{1,3}(?:ch|ng|nh|[cmnpt])?$/i;
+function viClean(n){const s=viPiece(n).replace(/[^\x20-\x7e]/g,' ').replace(/[\/\\,;.]+(?!\d)/g,' ').replace(/\*\s*(\d+)/g,'X$1').split(/\s+/).filter(w=>!/^[A-Za-z]{2,}$/.test(w)||VN.test(w)||/^(MEX|SX|BTP)$/i.test(w)).join(' ').replace(/\(\s*\)/g,'').trim();return s||'CHI TIET'}
+function autoVi(){const names=[...new Set((cur?.pieces||[]).filter(p=>p.src!=='manual').map(p=>p.name))],step={},G=new Map();
+  for(const n of names){const c=/[^\x00-\x7f]/.test(n)||/[A-Za-z]{2,}/.test(n)?viClean(n):n,b=c.replace(/ \d{1,2}$/,'');if(!G.has(b))G.set(b,[]);G.get(b).push([n,c])}
+  for(const[b,l]of G)l.forEach(([o,c],i)=>{const n=l.length>1?b+' '+(i+1):c;if(n!==o&&n!==noMark(o).toUpperCase())step[o]=n});
+  if(!Object.keys(step).length)return;
+  const ren={...cur.ren};for(const[o,n]of Object.entries(step))ren[origName(o)]=n;cur.ren=ren;
+  cur.pieces.forEach(p=>{if(step[p.name])p.name=step[p.name]});
+  const tk={};for(const[k,v]of Object.entries(cur.tk||{})){const i=k.lastIndexOf('|'),n=k.slice(i+1);tk[k.slice(0,i+1)+(step[n]||n)]=v}cur.tk=tk;save()}
+// ẩn chữ Trung trong tên file rập hiển thị (không đụng tới bảng thông số khách)
+function cleanFileNames(){const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let t;while(t=w.nextNode()){const v=t.nodeValue;if(/\.(dxf|rul)\s*$/i.test(v)&&noCJK(v)!==v.trim()&&/[\u2e80-\u9fff]/.test(v))t.nodeValue=noCJK(v).replace(/\s+\./,'.')}}
+let cleanWait=0;new MutationObserver(()=>{if(cleanWait)return;cleanWait=requestAnimationFrame(()=>{cleanWait=0;cleanFileNames()})}).observe(document.body,{childList:true,subtree:true});
+const renderMain0=renderMain;renderMain=function(...a){if(cur)autoVi();return renderMain0.apply(this,a)};
+</script>
+<script>
+// ---------- KIỂM TRA SAU KHI NHẢY (đối chiếu lại với bảng thông số) ----------
+function crossed(P){const o=(a,b,c)=>Math.sign((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])),n=P.length;
+  for(let i=0;i<n;i++)for(let j=i+2;j<n;j++){if(i===0&&j===n-1)continue;const a=P[i],b=P[(i+1)%n],c=P[j],d=P[(j+1)%n];if(o(a,b,c)*o(a,b,d)<0&&o(c,d,a)*o(c,d,b)<0)return true}return false}
+function agCheck(){const d=agGet(),S=spec();if(!d||!S)return null;const T=agFill(d.sizes,d.sample),u=d.cm?1:2.54,bi=d.sizes.indexOf(d.sample),rows=[];let bad=0,todo=0;
+  for(const{p}of onePerName(pick)){const rot=agRot(p),c=Math.cos(rot),s=Math.sin(rot),{marks,rul}=agRule(d,p,rot),G=Engine.gradePoly(p.poly,marks,rul).polys,A=agAnchors(p.name,p.poly,rot,d,bi),N=bare(p.name),B=G[bi];
+    const at=A.map(a=>B.reduce((m,q,i)=>Math.hypot(q[0]-a.p[0],q[1]-a.p[1])<Math.hypot(B[m][0]-a.p[0],B[m][1]-a.p[1])?i:m,0));
+    const pt=(k,i)=>{const[x,y]=G[k][at[i]];return[x*c-y*s,x*s+y*c]},items=[];
+    const item=(label,i,j,axis,target)=>items.push({label,got:d.sizes.map((_,k)=>Math.abs(pt(k,i)[axis]-pt(k,j)[axis])-Math.abs(pt(bi,i)[axis]-pt(bi,j)[axis])),want:d.sizes.map((_,k)=>target(k)*u)});
+    const t=key=>k=>T[key]?.[k]||0,b=Engine.bbox(A.map(a=>a.q));
+    if(A.length){const U=Engine.bbox(B.map(([x,y])=>[x*c-y*s,x*s+y*c])),strip=U.w/U.h>4||/CHUN|NEP|VIEN|^BO |CAP/.test(N);
+      if(strip){const key=/CHUN/.test(N)?(/CO\b/.test(N)?'cn':/TAY/.test(N)?'ct':null):/NEP/.test(N)?'np':/\bCO\b/.test(N)?'cn':null;if(key)item('Dài',0,2,0,t(key))}
+      else if(/THAN/.test(N)){const back=/SAU/.test(N),mid=A.map((a,i)=>i).filter(i=>i>3&&Math.abs(A[i].q[0]-(b.x0+b.w/2))<b.w*.05),ua=A.map((a,i)=>i).filter(i=>i>3&&!mid.includes(i));
+        item('Gấu',2,3,0,t('sw'));item('Rộng cổ',0,1,0,t('nw'));if(ua.length===2)item('Ngang ngực',ua[0],ua[1],0,t(back?'bb':'fb'));
+        if(mid.length===2)item('Dài giữa (trừ sâu cổ)',mid[0],mid[1],1,k=>t(back?'bl':'fl')(k)-t(back?'bd':'fd')(k))}
+      else if(/TAY/.test(N)){item('Cửa tay (vòng)',2,3,0,k=>2*t('so')(k));item('Dài tay',0,2,1,t('sl'));if(A.length>5)item('Bắp tay (vòng)',4,5,0,k=>2*t('ua')(k))}}
+    const cross=d.sizes.filter((_,k)=>crossed(G[k])&&!crossed(B));
+    if(!items.length&&!cross.length){todo++;rows.push({name:p.name,label:'Chưa nhảy, hãy soát tay'});continue}
+    for(const it of items){const ng=it.got.map((v,k)=>Math.abs(v-it.want[k])>(d.cm?.3:.32));if(ng.some(Boolean))bad++;rows.push({name:p.name,label:it.label,...it,ng})}
+    if(cross.length){bad++;rows.push({name:p.name,label:'LỖI: đường cắt tự cắt nhau ở cỡ '+cross.join(', ')})}}
+  return{d,rows,bad,todo}}
+function checkCard(){const r=agCheck();if(!r)return'';const f=v=>(v>0.005?'+':'')+(+v.toFixed(2)||0);
+  return`<div class="card" id="agchk"><h3>Kiểm tra sau khi nhảy</h3><p class="${r.bad?'warn':'ok'}">${r.bad?r.bad+' mục SAI so với bảng thông số':'Các mục đo được đều đúng bước nhảy'}${r.todo?`; ${r.todo} chi tiết chưa nhảy, cần soát tay`:''}.</p><p class="muted">Số chênh so với cỡ ${esc(r.d.sample)} (cm): đo trên rập / theo bảng thông số. Bảng này không xác nhận dáng đường cong.</p>
+  <div class="scroll"><table><tr><th>Chi tiết</th><th>Vị trí</th>${r.d.sizes.map(z=>`<th>${esc(z)}</th>`).join('')}</tr>${r.rows.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.label)}</td>${r.d.sizes.map((_,k)=>x.got?`<td class="n ${x.ng[k]?'warn':'ok'}">${f(x.got[k])} / ${f(x.want[k])} ${x.ng[k]?'SAI':'✓'}</td>`:'<td></td>').join('')}</tr>`).join('')}</table></div></div>`}
+const paneNR4=paneNR;
+paneNR=function(P){paneNR4(P);if(!dxfList().length||!agGet())return;const a=P.querySelector('#renall')?.closest('.card')||P.firstElementChild;a.insertAdjacentHTML('afterend',checkCard())};
+document.addEventListener('click',e=>{const t=e.target;if(!cur||!(t.id==='expall'||t.dataset?.exp))return;const r=agCheck();if(!r)return;
+  if((r.bad||r.todo)&&!confirm(`Kiểm tra: ${r.bad} mục SAI, ${r.todo} chi tiết chưa nhảy. Vẫn xuất DXF + RUL?`))e.stopPropagation()},true);
+</script>
+<style>.nrgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:12px;align-items:start}.nrgrid>.card,.nrstrips>.card{margin:0;min-width:0}.nrstrips{display:grid;gap:10px;margin-top:8px}.nrgrid svg{height:380px}</style>
+<script>
+// ---------- XẾP CHI TIẾT: thân, tay, mảnh lớn thành lưới; dải dài nằm ngang ở dưới ----------
+const paneNR5=paneNR;
+paneNR=function(P){paneNR5(P);
+  const items=[...P.querySelectorAll('[data-nrpng]')].map(b=>{const card=b.closest('.card'),v=card.querySelector('svg')?.viewBox.baseVal,n=bare(card.querySelector('h3').textContent);
+    return{card,strip:!!v&&(v.width/v.height>3||(/CHUN|NEP|VIEN|CAP|GAU/.test(n)&&v.width/v.height>2)),rank:[/THAN TRUOC/,/THAN SAU/,/TAY/,/CO/].findIndex(r=>r.test(n))}});
+  if(!items.length)return;
+  const rk=x=>x.rank<0?9:x.rank,mark=items[0].card,big=document.createElement('div'),strips=document.createElement('div'),h=document.createElement('h3');
+  big.className='nrgrid';strips.className='nrstrips';h.textContent='Chi tiết dạng dải (chun, cổ, cạp, gấu, nẹp)';
+  mark.before(big);items.sort((a,b)=>rk(a)-rk(b)).forEach(x=>(x.strip?strips:big).append(x.card));
+  if(strips.children.length)big.after(h,strips)};
 </script>
 </body></html>
