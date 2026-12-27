@@ -315,7 +315,7 @@ const Engine = (() => {
       const all = b.ents.flatMap(e => [e, ...(e.verts || [])]);
       const info = { star: all.some(e => e.layer === '13'), notch: b.ents.filter(e => e.layer === '4').length, grain: b.ents.some(e => e.layer === '7'),
         txt: b.ents.filter(e => e.type === 'TEXT' || e.type === 'MTEXT').map(e => e.d[1] || '').join(' ').toUpperCase() };
-      raw.push({ info, draw: drawing(b.ents), ...extras(b.ents), name: m['piece name'] || b.name, size: m.size || '', material: m.material || '', qty: parseInt(m.quantity, 10) || 1, poly: o });
+      raw.push({ block: b.name, info, draw: drawing(b.ents), ...extras(b.ents), name: m['piece name'] || b.name, size: m.size || '', material: m.material || '', qty: parseInt(m.quantity, 10) || 1, poly: o });
     }
     if (!raw.length) { // không có block: mỗi đường kín trong model là 1 chi tiết
       const closedEnts = loose.ents.filter(e => e.type === 'LWPOLYLINE' || e.type === 'POLYLINE');
@@ -361,7 +361,7 @@ const Engine = (() => {
             for (const k in draw) if (k !== 'text') draw[k] = draw[k].concat(half[k]);
           }
         }
-        out.push({ full: p.map(q => [q[0] - b.x0, q[1] - b.y0]), off: [b.x0, b.y0], draw, info: r.info, name: r.name, size: it.size, material: r.material, qty: r.qty, graded: !!rul, poly: simplify(p.map(q => [q[0] - b.x0, q[1] - b.y0]), 0.1) });
+        out.push({ full: p.map(q => [q[0] - b.x0, q[1] - b.y0]), off: [b.x0, b.y0], tf: { k, turn, off: [b.x0, b.y0], block: r.block }, draw, info: r.info, name: r.name, size: it.size, material: r.material, qty: r.qty, graded: !!rul, poly: simplify(p.map(q => [q[0] - b.x0, q[1] - b.y0]), 0.1) });
       }
     }
     if (rul && !points) throw new Error('Có file RUL nhưng DXF không có điểm nhảy cỡ dạng "# n" khớp đường cắt.');
@@ -1981,35 +1981,57 @@ const nrPieces0=nrPieces;
 nrPieces=function(){const d=agGet();if(!d)return nrPieces0();
   return onePerName(pick).map(({p})=>{const rot=agRot(p),c=Math.cos(rot),s=Math.sin(rot),o=p.off||[0,0],{marks,rul}=agRule(d,p,rot),g=Engine.gradePoly(p.poly,marks,rul);
     return{name:p.name,sample:d.sample,sizes:d.sizes.map((size,i)=>({size,poly:g.polys[i].map(([x,y])=>[(x+o[0])*c-(y+o[1])*s,(x+o[0])*s+(y+o[1])*c])}))}})};
-// ----- xuất -----
-async function expData(){const f=cur.files.find(f=>(f.rel||f.name)===pick),ruls=cur.files.filter(f=>/\.rul$/i.test(f.name)),st=n=>n.replace(/\.\w+$/,'').toLowerCase(),rf=ruls.find(x=>st(x.name)===st(f.name));
-  const txt=async x=>(await DB.get('files',x.id)).blob.text(),d=agGet(),r=Engine.parseDXF(await txt(f),f.unit||'',!d&&rf?await txt(rf):null);
-  if(!d&&!r.sizes)throw new Error('Mã này chưa nhảy cỡ. Hãy bấm "Nhảy rập theo quy ước" trước.');
-  const sizes=d?d.sizes:r.sizes,sample=d?d.sample:r.sample,m=new Map();r.pieces.forEach(p=>{if(!m.has(p.name))m.set(p.name,[]);m.get(p.name).push(p)});
-  return{sizes,sample,pieces:[...m.values()].map(l=>{const p=d?l[0]:l.find(q=>q.size===sample)||l[0];let polys;
-    if(d){const{marks,rul}=agRule(d,{name:p.name,poly:p.full},agRot(p));polys=Engine.gradePoly(p.full,marks,rul).polys}
-    else polys=sizes.map(z=>l.find(q=>q.size===z).full);
-    if(polys.some(q=>q.length!==polys[0].length))throw new Error('Số điểm giữa các cỡ không khớp ở chi tiết '+p.name);
-    return{name:p.name,qty:p.qty,material:p.material,draw:p.draw,polys}})}}
-function mkFiles(D,only,title){const bi=D.sizes.indexOf(D.sample),L=[],rules=[],ids=new Map();const g=(c,v)=>L.push(c,v),mm=v=>(v*10).toFixed(3);
-  const ruleOf=deltas=>{const key=deltas.map(a=>a.map(mm).join()).join(';');if(!ids.has(key)){rules.push(deltas);ids.set(key,rules.length)}return ids.get(key)};
-  const line=(pts,layer,closed)=>{g(0,'POLYLINE');g(8,layer);g(66,1);g(70,closed?1:0);pts.forEach(p=>{g(0,'VERTEX');g(8,layer);g(10,mm(p[0]));g(20,mm(p[1]))});g(0,'SEQEND')};
-  const text=(t,p,layer)=>{g(0,'TEXT');g(8,layer);g(10,mm(p[0]));g(20,mm(p[1]));g(40,'3.0');g(1,t)};
-  const list=D.pieces.filter(p=>!only||p.name===only);
-  g(0,'SECTION');g(2,'HEADER');g(9,'$INSUNITS');g(70,4);g(0,'ENDSEC');g(0,'SECTION');g(2,'BLOCKS');
-  list.forEach((p,n)=>{const B=p.polys[bi],keep=new Set([0]),far=B.reduce((a,q,i)=>Math.hypot(q[0]-B[0][0],q[1]-B[0][1])>Math.hypot(B[a][0]-B[0][0],B[a][1]-B[0][1])?i:a,0);keep.add(far);
-    const dp=(i,j)=>{let w=0,at=-1;for(let k=i+1;k<j;k++)for(const P of p.polys){const a=P[i],b=P[j%P.length],q=P[k],dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((q[0]-a[0])*dx+(q[1]-a[1])*dy)/l)):0,e=Math.hypot(q[0]-a[0]-t*dx,q[1]-a[1]-t*dy);if(e>w){w=e;at=k}}if(w>.02){keep.add(at);dp(i,at);dp(at,j)}};
-    dp(0,far);dp(far,B.length);const idx=[...keep].sort((a,b)=>a-b);
-    g(0,'BLOCK');g(2,'P'+(n+1));g(70,0);g(10,0);g(20,0);line(idx.map(i=>B[i]),'1',true);
-    idx.forEach(i=>text('# '+ruleOf(p.polys.map(P=>[P[i][0]-B[i][0],P[i][1]-B[i][1]])),B[i],'1'));
-    const dr=p.draw||{};(dr.sew||[]).forEach(l=>line(l,'14'));(dr.inner||[]).forEach(l=>line(l,'8'));(dr.grain||[]).forEach(l=>line(l,'7'));
-    (dr.notch||[]).forEach(([a,b])=>{g(0,'POINT');g(8,'4');g(10,mm(a[0]));g(20,mm(a[1]));g(30,mm(Math.hypot(b[0]-a[0],b[1]-a[1])));g(50,(Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI).toFixed(2))});
-    const c=Engine.bbox(B),at=[c.x0+c.w/2,c.y0+c.h/2];['Piece Name: '+p.name,'Size: '+D.sample,'Quantity: '+p.qty,'Material: '+(p.material||'')].forEach((t,i)=>text(t,[at[0],at[1]-i*.5],'1'));g(0,'ENDBLK')});
-  g(0,'ENDSEC');g(0,'SECTION');g(2,'ENTITIES');list.forEach((p,n)=>{g(0,'INSERT');g(8,'1');g(2,'P'+(n+1));g(10,0);g(20,0)});g(0,'ENDSEC');g(0,'EOF');
-  const R=['ANSI/AAMA VERSION: 1.0.0','UNITS: METRIC','GRADE RULE TABLE: '+title,'NUMBER OF SIZES: '+D.sizes.length,'SIZE LIST: '+D.sizes.join(' '),'SAMPLE SIZE: '+D.sample];
-  rules.forEach((r,i)=>{R.push('RULE: DELTA '+(i+1));for(let k=0;k<r.length;k+=4)R.push(r.slice(k,k+4).map(a=>mm(a[0])+', '+mm(a[1])).join('   '))});R.push('END');
-  return{dxf:L.join('\r\n')+'\r\n',rul:R.join('\r\n')+'\r\n'}}
-async function expZip(only){try{const D=await expData(),name=safe((pick.split('/').pop().replace(/\.dxf$/i,''))+' - NHAY'+(only?' - '+only:'')),f=mkFiles(D,only,name),z=new JSZip();z.file(name+'.dxf',f.dxf);z.file(name+'.rul',f.rul);download(await z.generateAsync({type:'blob'}),name+'.zip');toast('Đã xuất DXF + RUL.')}catch(e){toast(e.message,true)}}
+// Xuất: giữ nguyên DXF gốc, chỉ gắn điểm nhảy + tên bảng nhảy (cấu trúc AAMA như file Lectra)
+function dxfEnts(t){const l=t.split(/\r\n|\r|\n/),E=[];for(let i=0;i+1<l.length;i+=2){const c=+l[i],v=l[i+1].trim();if(c===0)E.push({t:v,a:[[0,v]]});else E.length&&E[E.length-1].a.push([c,v])}return E}
+const dg=(e,c)=>e.a.find(x=>x[0]===c)?.[1];
+const ent=(t,...a)=>({t,a:[[0,t],...a]});
+function dxfOut(E){return E.map(e=>e.a.map(([c,v])=>c+'\r\n'+v).join('\r\n')).join('\r\n')+'\r\n'}
+function mkGraded(text,o){ // o: {name, sample, sizes, keep(block), delta(block,x,y,layer)->[[dx,dy]] | null, th}
+  const E=dxfEnts(text),out=[],rules=[],ids=new Map(),head={'Sample Size':o.sample,'Grade Rule Table':o.name},seen=new Set();let sec='',blk=null,body=[];
+  const rule=d=>{const key=d.map(a=>a.map(v=>v.toFixed(3)).join()).join(';');if(!ids.has(key)){rules.push(d);ids.set(key,rules.length)}return ids.get(key)};
+  const txt=(s,x,y,layer)=>ent('TEXT',[8,layer],[10,x],[20,y],[40,o.th],[1,s]);
+  const flush=end=>{const name=dg(blk,2);if(o.keep(name)){
+      if(o.delta){body=body.filter(e=>!(e.t==='TEXT'&&/^#\s*-?\d/.test(dg(e,1))));
+        const pts=new Map(),has=new Set(),add=(x,y,layer,corner)=>{const k=(+x).toFixed(2)+','+(+y).toFixed(2);if(!pts.has(k))pts.set(k,{x,y,layer,corner})};let pl=null;
+        for(const e of body){if(e.t==='POLYLINE')pl=dg(e,8);else if(e.t==='SEQEND')pl=null;
+          else if(e.t==='VERTEX')add(dg(e,10),dg(e,20),pl,true);
+          else if(e.t==='LWPOLYLINE'){const X=e.a.filter(a=>a[0]===10),Y=e.a.filter(a=>a[0]===20);X.forEach((a,i)=>add(a[1],Y[i][1],dg(e,8),true))}
+          else if(e.t==='LINE'){add(dg(e,10),dg(e,20),dg(e,8));add(dg(e,11),dg(e,21),dg(e,8))}
+          else if(e.t==='POINT'){const L=dg(e,8);if(L==='2'||L==='3')has.add((+dg(e,10)).toFixed(2)+','+(+dg(e,20)).toFixed(2));add(dg(e,10),dg(e,20),L==='2'||L==='3'?'1':L)}}
+        for(const[k,p]of pts){const d=o.delta(name,+p.x,+p.y,p.layer);if(!d)continue;
+          if(p.corner&&!has.has(k))body.push(ent('POINT',[8,'2'],[10,p.x],[20,p.y]));body.push(txt('# '+rule(d),p.x,p.y,p.layer||'1'))}
+        for(const e of body)if(e.t==='TEXT'&&/^size\s*:/i.test(dg(e,1)))e.a=e.a.map(a=>a[0]===1?[1,'Size: '+o.sample]:a)}
+      out.push(blk,...body,end)}blk=null;body=[]};
+  for(const e of E){
+    if(e.t==='SECTION'){sec=dg(e,2);out.push(e);continue}
+    if(sec==='BLOCKS'&&e.t==='BLOCK'){blk=e;continue}
+    if(blk){e.t==='ENDBLK'?flush(e):body.push(e);continue}
+    if(sec==='ENTITIES'){
+      if(e.t==='INSERT'&&!o.keep(dg(e,2)))continue;
+      if(e.t==='TEXT'){const m=/^\s*(sample size|grade rule table)\s*:/i.exec(dg(e,1)||'');if(m){const k=Object.keys(head).find(k=>k.toLowerCase()===m[1].toLowerCase());seen.add(k);e.a=e.a.map(a=>a[0]===1?[1,k+': '+head[k]]:a)}}
+      if(e.t==='ENDSEC'){Object.keys(head).filter(k=>!seen.has(k)).forEach((k,i)=>out.push(txt(k+': '+head[k],'0.00',String(-i*10),'1')));sec=''}}
+    out.push(e)}
+  return{dxf:dxfOut(out),rules}}
+function mkRul(o,rules){const d=new Date(),R=['ANSI/AAMA VERSION: 1.0.0','AUTHOR: '+(o.author||'LECTRA'),'CREATION DATE: '+[d.getDate(),d.getMonth()+1,d.getFullYear()%100].map(n=>String(n).padStart(2,'0')).join('-'),'CREATION TIME: '+d.toTimeString().slice(0,5),'UNITS: '+(o.inch?'ENGLISH':'METRIC'),'GRADE RULE TABLE: '+o.name,'NUMBER OF SIZES: '+o.sizes.length,'SIZE LIST: '+o.sizes.join(' '),'SAMPLE SIZE: '+o.sample];
+  rules.forEach((r,i)=>{R.push('RULE: DELTA '+(i+1));R.push(r.map(a=>a.map(v=>v.toFixed(3).padStart(10)).join(', ')).join(''))});R.push('END');return R.join('\r\n')+'\r\n'}
+// g: các chi tiết [{tf, full, polys}] đã nhảy
+function ruleDelta(g,bi){return(block,x,y,layer)=>{const p=g.get(block);if(!p)return null;const{k,turn,off}=p.tf,c=Math.cos(turn),s=Math.sin(turn),n=p.polys.length;
+  if(layer==='7')return Array.from({length:n},()=>[0,0]);
+  const qx=x*k*c+y*k*s-off[0],qy=-x*k*s+y*k*c-off[1],B=p.full;let best=1e9,at=0,u=0;
+  B.forEach((a,i)=>{const b=B[(i+1)%B.length],dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((qx-a[0])*dx+(qy-a[1])*dy)/l)):0,e=Math.hypot(qx-a[0]-t*dx,qy-a[1]-t*dy);if(e<best){best=e;at=i;u=t}});
+  const j=(at+1)%B.length,unit=k===2.54?2.54:0.1;
+  return p.polys.map(P=>{const ax=P[at][0]-p.polys[bi][at][0],ay=P[at][1]-p.polys[bi][at][1],dx=ax+(P[j][0]-p.polys[bi][j][0]-ax)*u,dy=ay+(P[j][1]-p.polys[bi][j][1]-ay)*u;return[(dx*c-dy*s)/unit,(dx*s+dy*c)/unit]})}}
+async function expFiles(only,name){const f=cur.files.find(f=>(f.rel||f.name)===pick),st=n=>n.replace(/\.\w+$/,'').toLowerCase(),rf=cur.files.find(x=>/\.rul$/i.test(x.name)&&st(x.name)===st(f.name));
+  const read=async x=>(await DB.get('files',x.id)).blob.text(),d=agGet(),text=await read(f),r=Engine.parseDXF(text,f.unit||'',!d&&rf?await read(rf):null);
+  const blocks=new Set(r.pieces.filter(p=>!only||p.name===only).map(p=>p.tf.block)),keep=b=>!only||blocks.has(b);
+  if(!d){if(!rf)throw new Error('Mã này chưa nhảy cỡ. Hãy bấm "Nhảy rập theo quy ước" trước.');
+    const x=mkGraded(text,{name,sample:r.sample,keep,th:'8.00'});return{dxf:x.dxf,rul:(await read(rf)).replace(/(GRADE RULE TABLE\s*:)[^\r\n]*/i,(m,a)=>a+' '+name)}}
+  const g=new Map();for(const p of r.pieces){const{marks,rul}=agRule(d,{name:p.name,poly:p.full},agRot(p));g.set(p.tf.block,{tf:p.tf,full:p.full,polys:Engine.gradePoly(p.full,marks,rul).polys})}
+  // gradePoly có thể chèn thêm đỉnh tại điểm ghim: dùng đường cỡ gốc đã chèn làm chuẩn
+  const bi=d.sizes.indexOf(d.sample);for(const q of g.values())q.full=q.polys[bi];
+  const inch=r.pieces[0].tf.k===2.54,o={name,sample:d.sample,sizes:d.sizes,keep,inch,th:inch?'0.30':'8.00'},x=mkGraded(text,{...o,delta:ruleDelta(g,bi)});
+  return{dxf:x.dxf,rul:mkRul(o,x.rules)}}
+async function expZip(only){try{const name=safe(pick.split('/').pop().replace(/\.dxf$/i,'')+' - NHAY'+(only?' - '+only:'')),x=await expFiles(only,name),z=new JSZip();z.file(name+'.dxf',x.dxf);z.file(name+'.rul',x.rul);download(await z.generateAsync({type:'blob'}),name+'.zip');toast('Đã xuất. Giải nén để DXF và RUL nằm cùng thư mục rồi mới nhập vào CAD.')}catch(e){toast(e.message,true)}}
 function agCard(){const d=agDraft();return`<div class="card" id="agc"><h3>Nhảy rập theo quy ước (file 1 cỡ + bảng thông số)</h3>
  <p class="muted">Mỗi ô là số chênh so với cỡ gốc (${d.cm?'cm':'inch'}), lấy sẵn từ bảng thông số và sửa được. Ghim tại giữa cổ. Thông số có chun/smock là số thành phẩm, hãy kiểm lại bước trên rập trước khi cắt.</p>
  <div class="row"><label>Các cỡ <input id="agsz" value="${esc(d.sizes.join(' '))}"></label><label>Cỡ gốc <select id="agbase">${d.sizes.map(z=>`<option ${z===d.sample?'selected':''}>${esc(z)}</option>`).join('')}</select></label><label>Đơn vị <select id="agcm"><option value="1" ${d.cm?'selected':''}>cm</option><option value="" ${d.cm?'':'selected'}>inch</option></select></label></div>
