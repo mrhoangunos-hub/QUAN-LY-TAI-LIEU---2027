@@ -1,0 +1,1367 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quản lý Sơ đồ và Định mức</title><style>
+:root{--bg:#f4f5f7;--card:#fff;--ink:#1d2430;--mu:#6b7385;--line:#dde1e8;--pri:#1f4e8c;--bad:#b3261e;--ok:#1e7a46}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+h2,h3{margin:2px 0 8px}.muted{color:var(--mu);font-weight:400;font-size:13px}.pad{padding:12px}
+#app{display:grid;grid-template-columns:270px 1fr;min-height:100vh}
+aside{background:var(--card);border-right:1px solid var(--line);padding:12px;display:flex;flex-direction:column;gap:8px;max-height:100vh;position:sticky;top:0}
+aside h1{font-size:16px;margin:0;color:var(--pri)}#tree{overflow:auto;flex:1}
+.ty{font-weight:700;margin-top:10px}.tm{margin:4px 0 0 8px;color:var(--pri);font-weight:600}.tc{margin-left:16px;color:var(--mu);font-size:12px;text-transform:uppercase}
+.ts{display:block;width:calc(100% - 24px);margin-left:24px;text-align:left;background:none;border:0;padding:5px 8px;border-radius:6px;cursor:pointer;font:inherit;color:inherit}
+.ts:hover,.ts.on{background:#e6eef9}.item{display:flex;align-items:center}.item .ts{flex:1}.x{border:0;background:none;color:var(--mu);cursor:pointer;padding:4px 8px}.x:hover{color:var(--bad)}.sz{display:inline-block;margin:0 10px 2px 0;white-space:nowrap}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);margin-left:6px}
+main{padding:18px;min-width:0}.sh{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:12px 0;overflow:auto}
+.tabs button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 14px;cursor:pointer;font:inherit;white-space:nowrap}
+.tabs button.on{border-color:var(--pri);color:var(--pri);font-weight:700}
+input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);max-width:100%}
+textarea{width:100%}input.q{width:72px}input[type=checkbox]{width:auto}
+.btn{font:inherit;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);cursor:pointer;display:inline-block}
+.btn.pri{background:var(--pri);border-color:var(--pri);color:#fff}.btn.danger{color:var(--bad)}.btn.sm{padding:3px 8px;font-size:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}.between{justify-content:space-between}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin-bottom:8px}
+.grid label{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--mu)}.grid .wide{grid-column:1/-1}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;background:var(--card)}
+th,td{border:1px solid var(--line);padding:5px 8px;text-align:left}th{background:#eef1f6;font-size:12px}
+.n{text-align:right;font-variant-numeric:tabular-nums}.r{text-align:right;white-space:nowrap}.tot td{font-weight:700;background:#f7f8fa}
+.drop{display:flex;flex-direction:column;align-items:center;gap:4px;border:2px dashed #9fb3d1;border-radius:10px;padding:24px;cursor:pointer;background:var(--card);text-align:center}
+.drop.over{background:#e6eef9}.note{background:#fff8e1;border:1px solid #f0dfa0;border-radius:8px;padding:8px 12px}
+.warn{color:var(--bad)}.ok{color:var(--ok)}
+svg.pc{width:90px;height:60px}svg.pc polygon{fill:#1f4e8c14;stroke:var(--pri);vector-effect:non-scaling-stroke}
+svg.marker{width:100%;min-width:640px;max-height:420px;margin-top:6px}svg.marker .bed{fill:#fafafa;stroke:#888;vector-effect:non-scaling-stroke}
+svg.marker polygon{fill:#c9d9f0;stroke:#1f4e8c;stroke-width:1;vector-effect:non-scaling-stroke}svg.marker text{font-size:6px;text-anchor:middle;dominant-baseline:middle;fill:#123}
+details summary{cursor:pointer;margin-top:8px}
+dialog{border:0;border-radius:12px;padding:18px;width:min(420px,94vw);box-shadow:0 10px 40px #0004}dialog label{display:block;margin:8px 0}dialog input{width:100%}
+#busy{position:fixed;inset:0;background:#0006;display:flex;align-items:center;justify-content:center;z-index:9}#busy[hidden]{display:none}#busy div{background:#fff;padding:20px 28px;border-radius:10px;text-align:center;max-width:90vw}
+#toasts{position:fixed;right:12px;bottom:12px;z-index:10;display:flex;flex-direction:column;gap:6px;max-width:min(420px,92vw)}
+.toast{background:#1d2430;color:#fff;padding:10px 14px;border-radius:8px}.toast.bad{background:var(--bad)}
+.menu{display:none}
+@media(max-width:760px){#app{display:block}aside{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}
+.menu{display:inline-block}aside .side{display:none}body.nav aside .side{display:flex}main{padding:12px}}
+.side{display:flex;flex-direction:column;gap:8px;flex:1;min-height:0}
+@media print{aside,.tabs,.row,.btn,#toasts{display:none!important}#app{display:block}body{background:#fff}.card{break-inside:avoid;border:0;padding:0}svg.marker{min-width:0}}
+</style></head><body>
+<div id="app"><aside><div class="row between"><h1>QUẢN LÝ SƠ ĐỒ &amp; ĐỊNH MỨC</h1><button class="btn menu" data-act="menu">☰ Danh sách</button></div>
+<div class="side"><button class="btn pri" data-act="folder">📁 Chọn folder dữ liệu</button><button class="btn" data-act="resync">⟳ Đọc lại folder</button><input type="file" id="dirinput" webkitdirectory multiple hidden><input type="file" id="styledir" webkitdirectory multiple hidden>
+<button class="btn" data-act="new">+ Mã hàng mới</button>
+<input id="search" placeholder="Tìm mã hàng, khách hàng…">
+<select id="fYear"></select><select id="fMonth"></select><select id="fCus"></select>
+<div class="muted" id="count"></div><div id="tree"></div>
+<div class="row"><button class="btn sm" data-act="backup">Sao lưu</button><label class="btn sm">Khôi phục<input type="file" id="restore" accept=".json" hidden></label></div>
+<div class="muted">Dữ liệu lưu trên máy này, trong trình duyệt này.</div></div></aside><main id="main"></main></div>
+<dialog id="dlg"><form id="form" novalidate><h3 id="dlgTitle"></h3>
+<label>Năm<input id="d_year" type="number" min="2027"></label><label>Tháng<input id="d_month" type="number" min="1" max="12"></label>
+<label>Khách hàng<input id="d_cus" list="cuslist"></label><datalist id="cuslist"></datalist><label>Mã hàng<input id="d_code"></label><label>Mô tả<input id="d_desc"></label>
+<div class="row"><button class="btn pri" type="submit">Lưu</button><button class="btn" type="button" data-act="cancel">Huỷ</button></div></form></dialog>
+<div id="busy" hidden><div><b id="busytitle">Đang tính tác nghiệp cắt…</b><div id="busytext" class="muted"></div></div></div><div id="toasts"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+/* ENGINE: đọc DXF, giác sơ đồ (nesting), tác nghiệp cắt, định mức */
+const Engine = (() => {
+  // ---------- DXF ----------
+  function dxfPairs(text) {
+    const l = text.split(/\r\n|\r|\n/), out = [];
+    for (let i = 0; i + 1 < l.length; i += 2) out.push([parseInt(l[i], 10), l[i + 1].trim()]);
+    return out;
+  }
+  function bulgeArc(p, q, b, out) {
+    const th = 4 * Math.atan(b), dx = q[0] - p[0], dy = q[1] - p[1], d = Math.hypot(dx, dy);
+    if (!d) return;
+    const h = d / 2 / Math.tan(th / 2);
+    const cx = (p[0] + q[0]) / 2 - dy / d * h, cy = (p[1] + q[1]) / 2 + dx / d * h;
+    const r = Math.hypot(p[0] - cx, p[1] - cy), a0 = Math.atan2(p[1] - cy, p[0] - cx);
+    const n = Math.max(2, Math.ceil(Math.abs(th) / 0.2));
+    for (let i = 1; i < n; i++) out.push([cx + r * Math.cos(a0 + th * i / n), cy + r * Math.sin(a0 + th * i / n)]);
+  }
+  function polyArea(p) {
+    let s = 0;
+    for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; s += a[0] * b[1] - b[0] * a[1]; }
+    return Math.abs(s) / 2;
+  }
+  const near = (a, b, t) => Math.abs(a[0] - b[0]) <= t && Math.abs(a[1] - b[1]) <= t;
+  function chain(segs) {
+    const res = [], used = new Array(segs.length).fill(false);
+    const span = Math.max(1e-9, ...segs.flat().map(p => Math.abs(p[0]) + Math.abs(p[1])));
+    const tol = span * 1e-5;
+    for (let i = 0; i < segs.length; i++) {
+      if (used[i]) continue;
+      used[i] = true; let path = segs[i].slice(), grow = true;
+      while (grow && !near(path[0], path[path.length - 1], tol)) {
+        grow = false;
+        const end = path[path.length - 1];
+        for (let j = 0; j < segs.length; j++) {
+          if (used[j]) continue;
+          const s = segs[j];
+          if (near(s[0], end, tol)) path = path.concat(s.slice(1));
+          else if (near(s[s.length - 1], end, tol)) path = path.concat(s.slice(0, -1).reverse());
+          else continue;
+          used[j] = true; grow = true; break;
+        }
+      }
+      if (path.length > 2 && near(path[0], path[path.length - 1], tol)) res.push(path);
+    }
+    return res;
+  }
+  // ---------- BẢNG NHẢY CỠ .RUL (AAMA/ASTM) ----------
+  function parseRUL(text) {
+    const get = re => (re.exec(text) || [])[1];
+    const n = parseInt(get(/NUMBER OF SIZES\s*:\s*(\d+)/i), 10);
+    const list = get(/SIZE LIST\s*:([\s\S]*?)(?=\b(?:RULE|SAMPLE SIZE|NUMBER OF|UNITS|UNIT FORMAT|GRADE RULE|AUTHOR|CREATION|END)\b)/i);
+    const sample = String(get(/SAMPLE SIZE\s*:\s*([^\r\n]+)/i) || '').trim();
+    if (!list) throw new Error('File RUL không có SIZE LIST.');
+    const sizes = list.split(/[\s,]+/).filter(Boolean);
+    if (n && sizes.length !== n) throw new Error(`File RUL ghi ${n} cỡ nhưng đọc được ${sizes.length}.`);
+    const scale = /UNITS\s*:\s*ENGLISH/i.test(text) ? 2.54 : 0.1;
+    const rules = {};
+    for (const chunk of text.split(/RULE\s*:\s*DELTA/i).slice(1)) {
+      const t = chunk.split(/\bEND\b/i)[0].split(/[\s,]+/).filter(Boolean);
+      const id = parseInt(t[0], 10), v = t.slice(1, 1 + sizes.length * 2).map(Number);
+      if (v.length !== sizes.length * 2 || v.some(x => !Number.isFinite(x))) throw new Error(`Luật nhảy cỡ số ${t[0]} trong RUL không đủ số liệu.`);
+      rules[id] = sizes.map((_, i) => [v[2 * i] * scale, v[2 * i + 1] * scale]);
+    }
+    if (!Object.keys(rules).length) throw new Error('File RUL không có luật DELTA nào.');
+    let si = sizes.findIndex(s => s.toUpperCase() === sample.toUpperCase());
+    if (si < 0) si = sizes.findIndex((_, i) => Object.values(rules).every(r => !r[i][0] && !r[i][1]));
+    if (si < 0) throw new Error('Không xác định được cỡ gốc trong RUL.');
+    for (const id in rules) { const [bx, by] = rules[id][si]; rules[id] = rules[id].map(([x, y]) => [x - bx, y - by]); }
+    return { sizes, sample: sizes[si], rules, metric: scale === 0.1 };
+  }
+  // poly (cm) + các điểm "# n" -> trả về đường cắt của từng cỡ
+  function gradePoly(poly, marks, rul) {
+    const P = poly.slice();
+    if (P.length > 2 && near(P[0], P[P.length - 1], 0.01)) P.pop();
+    const anchors = new Map(); // đỉnh -> số luật
+    for (const m of marks) {
+      let bv = -1, bd = 0.15;
+      P.forEach((p, i) => { const d = Math.hypot(p[0] - m.p[0], p[1] - m.p[1]); if (d < bd) { bd = d; bv = i; } });
+      if (bv < 0) { // nằm giữa cạnh: chèn thêm đỉnh
+        let bs = -1, q = null; bd = 0.15;
+        for (let i = 0; i < P.length; i++) {
+          const a = P[i], b = P[(i + 1) % P.length], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+          const t = l2 ? Math.max(0, Math.min(1, ((m.p[0] - a[0]) * dx + (m.p[1] - a[1]) * dy) / l2)) : 0;
+          const c = [a[0] + t * dx, a[1] + t * dy], d = Math.hypot(c[0] - m.p[0], c[1] - m.p[1]);
+          if (d < bd) { bd = d; bs = i; q = c; }
+        }
+        if (bs < 0) continue; // điểm nhảy của đường trong / dấu khoan
+        P.splice(bs + 1, 0, q); bv = bs + 1;
+        for (const [k, v] of [...anchors].sort((a, b) => b[0] - a[0])) if (k >= bv) { anchors.delete(k); anchors.set(k + 1, v); }
+      }
+      if (!rul.rules[m.rule]) throw new Error(`DXF dùng luật # ${m.rule} nhưng file RUL không có.`);
+      anchors.set(bv, m.rule);
+    }
+    const N = P.length, ids = [...anchors.keys()].sort((a, b) => a - b);
+    const len = i => Math.hypot(P[(i + 1) % N][0] - P[i][0], P[(i + 1) % N][1] - P[i][1]);
+    const polys = rul.sizes.map((_, k) => {
+      if (!ids.length) return P;
+      const out = P.map(p => p.slice());
+      ids.forEach((a, j) => {
+        const b = ids[(j + 1) % ids.length], da = rul.rules[anchors.get(a)][k], db = rul.rules[anchors.get(b)][k];
+        let total = 0, i = a;
+        do { total += len(i); i = (i + 1) % N; } while (i !== b);
+        let run = 0; i = a;
+        do {
+          const t = total ? run / total : 0;
+          out[i] = [P[i][0] + da[0] + (db[0] - da[0]) * t, P[i][1] + da[1] + (db[1] - da[1]) * t];
+          run += len(i); i = (i + 1) % N;
+        } while (i !== b);
+      });
+      return out;
+    });
+    return { polys, points: ids.length };
+  }
+  function unfold(poly, a, b) { // chi tiết vẽ một nửa theo trục đối xứng (lớp 6)
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy);
+    if (!L) return poly;
+    const side = p => ((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / L;
+    const s = poly.map(side);
+    if (!(s.every(v => v > -0.2) || s.every(v => v < 0.2))) return poly;
+    const on = s.map(v => Math.abs(v) <= 0.2);
+    const N = poly.length, start = poly.findIndex((_, i) => on[i] && on[(i + 1) % N]);
+    if (start < 0) return poly;
+    const path = Array.from({ length: N }, (_, i) => poly[(start + 1 + i) % N]);
+    const mir = path.map(([x, y]) => { const t = ((x - a[0]) * dx + (y - a[1]) * dy) / (L * L); const fx = a[0] + t * dx, fy = a[1] + t * dy; return [2 * fx - x, 2 * fy - y]; }).reverse();
+    return path.concat(mir.slice(1, -1));
+  }
+  function parseDXF(text, unit, rulText) {
+    const rul = rulText ? parseRUL(rulText) : null;
+    const P = dxfPairs(text);
+    if (!P.length || !P.some(x => x[1] === 'SECTION')) throw new Error('Không phải DXF dạng văn bản (ASCII).');
+    let insunits = 0;
+    for (let i = 0; i < P.length; i++) if (P[i][1] === '$INSUNITS' && P[i + 1]) { insunits = +P[i + 1][1]; break; }
+    const blocks = [], loose = { name: 'MODEL', ents: [] };
+    let section = '', cur = null, ent = null, poly = null;
+    const push = () => {
+      if (!ent) return;
+      const t = ent.type;
+      if (t === 'VERTEX' && poly) poly.verts.push(ent);
+      else if (t === 'POLYLINE') { poly = ent; poly.verts = []; (cur || loose).ents.push(ent); }
+      else if (t === 'SEQEND') poly = null;
+      else (cur || loose).ents.push(ent);
+      ent = null;
+    };
+    for (let i = 0; i < P.length; i++) {
+      const [c, v] = P[i];
+      if (c === 0) {
+        push();
+        if (v === 'SECTION') { section = P[i + 1] ? P[i + 1][1] : ''; i++; continue; }
+        if (v === 'ENDSEC') { section = ''; continue; }
+        if (section === 'BLOCKS' && v === 'BLOCK') { cur = { name: '', ents: [] }; blocks.push(cur); ent = null;
+          while (i + 1 < P.length && P[i + 1][0] !== 0) { i++; if (P[i][0] === 2) cur.name = P[i][1]; } continue; }
+        if (v === 'ENDBLK') { cur = null; while (i + 1 < P.length && P[i + 1][0] !== 0) i++; continue; }
+        if (section === 'BLOCKS' || section === 'ENTITIES') ent = { type: v, layer: '', xs: [], ys: [], bul: {}, d: {} };
+      } else if (ent) {
+        if (c === 8) ent.layer = v;
+        else if (c === 10) ent.xs.push(+v);
+        else if (c === 20) ent.ys.push(+v);
+        else if (c === 42 && (ent.type === 'LWPOLYLINE' || ent.type === 'VERTEX')) ent.bul[ent.type === 'VERTEX' ? 0 : ent.xs.length - 1] = +v;
+        else ent.d[c] = v;
+      }
+    }
+    push();
+    const pts = e => e.xs.map((x, i) => [x, e.ys[i]]);
+    function withBulge(v, bul, closed) {
+      const out = [];
+      for (let i = 0; i < v.length; i++) {
+        out.push(v[i]);
+        if (bul[i] && (i + 1 < v.length || closed)) bulgeArc(v[i], v[(i + 1) % v.length], bul[i], out);
+      }
+      return out;
+    }
+    function outline(ents) {
+      const closed = [], open = [];
+      for (const e of ents) {
+        let p = null, isClosed = false;
+        if (e.type === 'LWPOLYLINE') { isClosed = (+e.d[70] & 1) === 1; p = withBulge(pts(e), e.bul, isClosed); }
+        else if (e.type === 'POLYLINE') {
+          isClosed = (+e.d[70] & 1) === 1;
+          const v = e.verts.map(q => [q.xs[0], q.ys[0]]), b = {};
+          e.verts.forEach((q, i) => { if (q.bul[0]) b[i] = q.bul[0]; });
+          p = withBulge(v, b, isClosed);
+        } else if (e.type === 'LINE') p = [[e.xs[0], e.ys[0]], [+e.d[11], +e.d[21]]];
+        else if (e.type === 'ARC') {
+          const r = +e.d[40], a0 = +e.d[50] * Math.PI / 180; let a1 = +e.d[51] * Math.PI / 180;
+          if (a1 <= a0) a1 += Math.PI * 2;
+          const n = Math.max(4, Math.ceil((a1 - a0) / 0.15));
+          p = Array.from({ length: n + 1 }, (_, i) => [e.xs[0] + r * Math.cos(a0 + (a1 - a0) * i / n), e.ys[0] + r * Math.sin(a0 + (a1 - a0) * i / n)]);
+        } else if (e.type === 'SPLINE') { p = pts(e); isClosed = (+e.d[70] & 1) === 1; }
+        if (!p || p.length < 2) continue;
+        (isClosed || (p.length > 2 && near(p[0], p[p.length - 1], 1e-6)) ? closed : open).push({ p, layer: e.layer });
+      }
+      for (const layer of new Set(open.map(o => o.layer)))
+        chain(open.filter(o => o.layer === layer).map(o => o.p)).forEach(p => closed.push({ p, layer }));
+      if (!closed.length) return null;
+      const cut = closed.filter(c => c.layer === '1');
+      const pool = cut.length ? cut : closed;
+      return pool.reduce((a, b) => polyArea(b.p) > polyArea(a.p) ? b : a).p;
+    }
+    function extras(ents) { // điểm nhảy cỡ, canh sợi (lớp 7), trục đối xứng (lớp 6)
+      const marks = []; let grain = null, mirror = null;
+      for (const e of ents) {
+        const m = (e.type === 'TEXT' || e.type === 'MTEXT') && /^\s*#\s*(-?\d+)/.exec(e.d[1] || '');
+        if (m) marks.push({ rule: +m[1], p: [e.xs[0], e.ys[0]] });
+        if ((e.layer === '7' || e.layer === '6')) {
+          let q = null;
+          if (e.type === 'LINE') q = [[e.xs[0], e.ys[0]], [+e.d[11], +e.d[21]]];
+          else if (e.type === 'POLYLINE' && e.verts.length > 1) q = [e.verts[0], e.verts[e.verts.length - 1]].map(v => [v.xs[0], v.ys[0]]);
+          else if (e.type === 'LWPOLYLINE' && e.xs.length > 1) q = [[e.xs[0], e.ys[0]], [e.xs[e.xs.length - 1], e.ys[e.ys.length - 1]]];
+          if (q) { if (e.layer === '7') grain = q; else mirror = q; }
+        }
+      }
+      return { marks, grain, mirror };
+    }
+    function meta(ents) {
+      const m = {};
+      for (const e of ents) if (e.type === 'TEXT' || e.type === 'MTEXT') {
+        const mm = /^\s*(piece name|size|quantity|material|category|annotation)\s*:\s*(.*)$/i.exec(e.d[1] || '');
+        if (mm) m[mm[1].toLowerCase()] = mm[2].trim();
+      }
+      return m;
+    }
+    let raw = [];
+    for (const b of blocks) {
+      if (/^\*/.test(b.name)) continue;
+      const o = outline(b.ents); if (!o) continue;
+      const m = meta(b.ents);
+      raw.push({ ...extras(b.ents), name: m['piece name'] || b.name, size: m.size || '', material: m.material || '', qty: parseInt(m.quantity, 10) || 1, poly: o });
+    }
+    if (!raw.length) { // không có block: mỗi đường kín trong model là 1 chi tiết
+      const closedEnts = loose.ents.filter(e => e.type === 'LWPOLYLINE' || e.type === 'POLYLINE');
+      closedEnts.forEach((e, i) => { const o = outline([e]); if (o) raw.push({ marks: [], name: 'CT' + (i + 1), size: '', material: '', qty: 1, poly: o }); });
+    }
+    if (!raw.length) throw new Error('Không tìm thấy đường cắt kín nào trong DXF.');
+    let k = { mm: 0.1, cm: 1, inch: 2.54 }[unit], used = unit;
+    if (!k) {
+      if (insunits === 1) used = 'inch'; else if (insunits === 4) used = 'mm'; else if (insunits === 5) used = 'cm';
+      else if (rul) used = rul.metric ? 'mm' : 'inch'; // theo đơn vị ghi trong file RUL
+      else {
+        const dims = raw.map(r => { const b = bbox(r.poly); return Math.max(b.w, b.h); }).sort((a, b) => b - a);
+        used = dims[0] > 250 ? 'mm' : dims[0] < 60 ? 'inch' : 'cm';
+      }
+      k = { mm: 0.1, cm: 1, inch: 2.54 }[used];
+    }
+    const cm = p => [p[0] * k, p[1] * k];
+    const out = []; let ungraded = [], points = 0;
+    for (const r of raw) {
+      const base = r.poly.map(cm);
+      let list = [{ size: r.size, poly: base }];
+      if (rul) {
+        const g = gradePoly(base, r.marks.map(m => ({ rule: m.rule, p: cm(m.p) })), rul);
+        points += g.points;
+        if (!g.points) ungraded.push(r.name);
+        list = rul.sizes.map((size, i) => ({ size, poly: g.polys[i] }));
+      }
+      const ang = r.grain ? Math.atan2(r.grain[1][1] - r.grain[0][1], r.grain[1][0] - r.grain[0][0]) : 0;
+      const turn = ang - Math.PI * Math.round(ang / Math.PI), c = Math.cos(-turn), s = Math.sin(-turn);
+      for (const it of list) {
+        let p = it.poly;
+        if (r.mirror) p = unfold(p, cm(r.mirror[0]), cm(r.mirror[1]));
+        if (Math.abs(turn) > 0.002) p = p.map(([x, y]) => [x * c - y * s, x * s + y * c]);
+        const b = bbox(p);
+        out.push({ name: r.name, size: it.size, material: r.material, qty: r.qty, graded: !!rul, poly: simplify(p.map(q => [q[0] - b.x0, q[1] - b.y0]), 0.1) });
+      }
+    }
+    if (rul && !points) throw new Error('Có file RUL nhưng DXF không có điểm nhảy cỡ dạng "# n" khớp đường cắt.');
+    return { pieces: out, unit: used, guessed: !unit && !rul && ![1, 4, 5].includes(insunits), sizes: rul ? rul.sizes : null, sample: rul?.sample, ungraded, count: raw.length };
+  }
+  function bbox(p) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [x, y] of p) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 };
+  }
+  function simplify(p, tol) {
+    if (p.length < 8) return p;
+    const out = [p[0]];
+    for (let i = 1; i < p.length; i++) { const q = out[out.length - 1]; if (Math.hypot(p[i][0] - q[0], p[i][1] - q[1]) >= tol * 3) out.push(p[i]); }
+    return out.length > 3 ? out : p;
+  }
+  const rect = (l, w, fill) => { // chi tiết nhập tay: chữ nhật; fill<100 => vát góc
+    const f = Math.min(100, Math.max(50, fill || 100)) / 100, c = Math.sqrt((1 - f) / 2);
+    const a = l * c, b = w * c;
+    return c ? [[a, 0], [l - a, 0], [l, b], [l, w - b], [l - a, w], [a, w], [0, w - b], [0, b]] : [[0, 0], [l, 0], [l, w], [0, w]];
+  };
+
+  // ---------- NESTING (raster bottom-left) ----------
+  // Trục x = chiều dài sơ đồ (dọc canh sợi), y = khổ vải
+  function transform(poly, rot, mirror, sx, sy) {
+    let p = poly.map(([x, y]) => [x * sx, (mirror ? -y : y) * sy]);
+    if (rot === 90) p = p.map(([x, y]) => [-y, x]);
+    else if (rot === 180) p = p.map(([x, y]) => [-x, -y]);
+    else if (rot === 270) p = p.map(([x, y]) => [y, -x]);
+    const b = bbox(p);
+    return p.map(([x, y]) => [x - b.x0, y - b.y0]);
+  }
+  function raster(poly, res, gap) {
+    const b = bbox(poly), n = Math.max(1, Math.ceil(b.w / res - 1e-6));
+    const lo = new Array(n).fill(Infinity), hi = new Array(n).fill(-Infinity), seg = [];
+    for (let c = 0; c < n; c++) {
+      const xa = c * res, xb = Math.min(b.w, (c + 1) * res), ys = [];
+      const add = y => { if (y < lo[c]) lo[c] = y; if (y > hi[c]) hi[c] = y; };
+      for (let i = 0; i < poly.length; i++) {
+        const [x1, y1] = poly[i], [x2, y2] = poly[(i + 1) % poly.length];
+        const mn = Math.min(x1, x2), mx = Math.max(x1, x2);
+        if (mx >= xa && mn <= xb) {
+          if (x1 === x2) { ys.push(y1, y2); }
+          else for (const x of [Math.max(xa, mn), Math.min(xb, mx)]) ys.push(y1 + (y2 - y1) * (x - x1) / (x2 - x1));
+        }
+      }
+      ys.forEach(add);
+      // lấy trọn khoảng thấp nhất – cao nhất trong cột: không bao giờ chồng chi tiết
+      seg.push([[Math.floor(lo[c] / res + 1e-6), Math.max(Math.floor(lo[c] / res + 1e-6), Math.ceil(hi[c] / res - 1e-6) - 1)]]);
+    }
+    // nở thêm khe hở giữa các chi tiết
+    const g = Math.ceil((gap || 0) / res - 1e-6);
+    let h = 0; for (const s of seg) for (const [, z] of s) h = Math.max(h, z + 1);
+    return { seg, w: n, h, g };
+  }
+  function nest(items, width, res, gap) {
+    // items: [{poly (đã xoay sẵn theo từng hướng) orients:[poly], area, key, label}]
+    const H = Math.floor(width / res + 1e-6);
+    const cols = [], last = [];
+    const ensure = n => { while (cols.length < n) { cols.push(new Uint8Array(H)); last.push(new Int32Array(H).fill(-1)); } };
+    const cache = new Map(), memo = new Map(), placed = [];
+    let used = 0, areaSum = 0;
+    const order = items.slice().sort((a, b) => b.area - a.area || (a.key < b.key ? -1 : 1));
+    for (const it of order) {
+      let rs = cache.get(it.key);
+      if (!rs) { rs = it.orients.map(p => ({ p, r: raster(p, res, gap) })); cache.set(it.key, rs); }
+      let best = null;
+      for (let o = 0; o < rs.length; o++) {
+        const { r } = rs[o];
+        if (r.h > H) continue;
+        const g = r.g;
+        let found = null;
+        for (let x = memo.get(it.key + '#' + o) || 0; !found; x++) {
+          if (best && x + r.w > best.end) break;
+          ensure(x + r.w + g);
+          let y = 0;
+          search: while (y + r.h <= H) {
+            for (let i = 0; i < r.w; i++) {
+              const L = last[x + i];
+              for (const [a, z] of r.seg[i]) {
+                const top = Math.min(H - 1, y + z + g), hit = L[top];
+                if (hit >= y + a - g) { y = hit - a + g + 1; continue search; }
+              }
+            }
+            found = { x, y }; break;
+          }
+        }
+        if (found) {
+          memo.set(it.key + '#' + o, found.x);
+          const end = found.x + r.w;
+          if (!best || end < best.end || (end === best.end && found.y < best.y)) best = { ...found, end, o };
+        }
+      }
+      if (!best) return { error: `Chi tiết "${it.label}" rộng hơn khổ cắt ${width.toFixed(1)} cm` };
+      const { p, r } = rs[best.o], g = r.g;
+      ensure(best.x + r.w + g);
+      const touched = new Set();
+      for (let i = 0; i < r.w; i++) for (const [a, z] of r.seg[i])
+        for (let c = Math.max(0, best.x + i - g); c <= best.x + i + g; c++) {
+          cols[c].fill(1, Math.max(0, best.y + a), Math.min(H, best.y + z + 1)); touched.add(c);
+        }
+      for (const c of touched) { let l = -1; const C = cols[c], L = last[c]; for (let y = 0; y < H; y++) { if (C[y]) l = y; L[y] = l; } }
+      placed.push({ x: best.x * res, y: best.y * res, poly: p, label: it.label, size: it.size });
+      used = Math.max(used, ...p.map(q => q[0] + best.x * res));
+      areaSum += it.area;
+    }
+    return { length: used, placed, area: areaSum, eff: used ? areaSum / (used * width) : 0 };
+  }
+
+  // ---------- TÁC NGHIỆP CẮT ----------
+  function ratios(n, max, limit) { // mọi bộ tỉ lệ cỡ có tổng 1..max
+    let c = 1; for (let i = 1; i <= n; i++) c = c * (max + i) / i;
+    if (c > (limit || 60000)) return null;
+    const out = [], r = new Array(n).fill(0);
+    (function rec(i, left) {
+      if (i === n) { if (left < max) out.push(r.slice()); return; }
+      for (let k = 0; k <= left; k++) { r[i] = k; rec(i + 1, left - k); }
+      r[i] = 0;
+    })(0, max);
+    return out;
+  }
+  function pliesFor(r, rem) {
+    return rem.map(row => {
+      let m = Infinity;
+      for (let s = 0; s < r.length; s++) if (r[s]) m = Math.min(m, Math.floor(row[s] / r[s]));
+      return m === Infinity ? 0 : m;
+    });
+  }
+  // qty[màu][cỡ] ; trả về các sơ đồ [{ratio, plies[màu]}] cắt đủ đúng sản lượng
+  function planCut(qty, maxPer, maxPlies, alpha) {
+    const n = qty[0].length, rem = qty.map(r => r.slice()), res = [];
+    let cand = ratios(n, maxPer);
+    const total = () => rem.reduce((a, r) => a + r.reduce((x, y) => x + y, 0), 0);
+    let guard = 0;
+    while (total() > 0 && guard++ < 200) {
+      let best = null, bs = 0;
+      const score = r => {
+        const k = r.reduce((a, b) => a + b, 0); if (!k) return;
+        const pl = pliesFor(r, rem); let t = 0; for (const p of pl) t += p;
+        if (!t) return;
+        const tables = pl.reduce((a, p) => a + p, 0) / maxPlies;
+        const s = t * k * Math.pow(k, alpha) / Math.max(1, Math.ceil(tables) * 0.15 + 0.85);
+        if (s > bs) { bs = s; best = { ratio: r.slice(), plies: pl }; }
+      };
+      if (cand) cand.forEach(score);
+      else { // nhiều cỡ: dựng tỉ lệ theo sản lượng còn lại
+        const sum = Array.from({ length: n }, (_, s) => rem.reduce((a, r) => a + r[s], 0));
+        const hs = new Set([1]);
+        rem.forEach(row => row.forEach(v => { if (v) for (let d = 1; d <= maxPer; d++) hs.add(Math.max(1, Math.floor(v / d))); }));
+        for (const h of hs) for (const base of [sum, ...rem]) {
+          const r = new Array(n).fill(0); let k = 0;
+          while (k < maxPer) {
+            let pick = -1, v = 0;
+            for (let s = 0; s < n; s++) { const left = base[s] - r[s] * h; if (left >= h && left > v) { v = left; pick = s; } }
+            if (pick < 0) break; r[pick]++; k++; score(r);
+          }
+        }
+      }
+      if (!best) break;
+      best.plies.forEach((p, c) => best.ratio.forEach((k, s) => rem[c][s] -= p * k));
+      const same = res.find(m => m.ratio.join() === best.ratio.join());
+      if (same) best.plies.forEach((p, c) => same.plies[c] += p); else res.push(best);
+    }
+    return res;
+  }
+
+  // ---------- TÍNH 1 LOẠI VẢI ----------
+  const sum = a => a.reduce((x, y) => x + y, 0);
+  const norm = s => String(s).trim().toUpperCase();
+  function sizeMap(text, sizes) { // "S>M, XXL>XL" : cỡ S dùng mẫu cỡ M
+    const m = {};
+    String(text || '').split(/[,;]+/).forEach(t => {
+      const x = t.split(/>|=|→/).map(norm); if (x.length === 2 && x[0] && x[1]) m[x[0]] = x[1];
+    });
+    return sizes.map(s => m[norm(s)] || norm(s));
+  }
+  async function computeFabric(f, pieces, sizes, colors, progress) {
+    const mine = pieces.filter(p => norm(p.fabric) === norm(f.name) && p.qty > 0);
+    if (!mine.length) return { fabric: f, error: 'Chưa gán chi tiết nào cho loại vải này.' };
+    const usable = f.width - 2 * f.edge, sx = 1 / (1 - f.shrinkL / 100), sy = 1 / (1 - f.shrinkW / 100);
+    if (!(usable > 0)) return { fabric: f, error: 'Khổ vải chưa hợp lệ.' };
+    if (f.own) { sizes = f.own.sizes; colors = f.own.colors; }
+    // gộp cỡ dùng chung mẫu
+    const map = sizeMap(f.sizeMap, sizes), gs = [...new Set(map)];
+    let rowNames = colors.map(c => c.name);
+    let qty = colors.map(c => gs.map(g => sum(sizes.map((s, i) => map[i] === g ? Math.ceil((c.qty[i] || 0) * (1 + f.extra / 100) - 1e-9) : 0))));
+    if (!f.byColor) { qty = [gs.map((_, i) => sum(qty.map(r => r[i])))]; rowNames = ['Chung mọi màu']; }
+    const keep = gs.map((_, i) => qty.some(r => r[i] > 0));
+    const G = gs.filter((_, i) => keep[i]); qty = qty.map(r => r.filter((_, i) => keep[i]));
+    if (!G.length) return { fabric: f, error: 'Sản lượng bằng 0.' };
+    // chi tiết theo cỡ
+    const rots = f.rotate === '90' ? [0, 180, 90, 270] : f.rotate === '180' ? [0, 180] : [0];
+    const bySize = [];
+    for (const g of G) {
+      let ps = mine.filter(p => norm(p.size) === g);
+      const common = mine.filter(p => !p.size || p.size === '*');
+      ps = ps.concat(common);
+      if (!ps.length) return { fabric: f, error: `Thiếu mẫu cỡ ${g} (hãy tải DXF cỡ này hoặc khai "gộp cỡ").` };
+      const items = [];
+      ps.forEach((p, pi) => {
+        for (let q = 0; q < p.qty; q++) {
+          const mirror = !!p.pair && q % 2 === 1;
+          const orients = rots.map(a => transform(p.poly, a, mirror, sx, sy));
+          items.push({ key: g + '|' + pi + '|' + (mirror ? 1 : 0), orients, area: polyArea(orients[0]), label: p.name, size: g });
+        }
+      });
+      bySize.push(items);
+    }
+    const area = bySize.map(it => sum(it.map(x => x.area)));
+    const counts = bySize.map(it => it.length);
+    const bigW = sum(area) / area.length;
+    // số SP tối đa / sơ đồ theo chiều dài bàn (ước hiệu suất 80%)
+    const fit = Math.max(1, Math.floor((f.maxLen * 100) * usable * 0.82 / bigW));
+    const maxPer = Math.max(1, Math.min(f.maxPer, fit, Math.max(1, Math.floor(450 / Math.max(...counts)))));
+    const res = Math.max(0.4, usable / 320);
+    const cache = new Map();
+    const marker = async ratio => {
+      const k = ratio.join('-');
+      if (!cache.has(k)) {
+        const items = []; ratio.forEach((r, s) => { for (let i = 0; i < r; i++) items.push(...bySize[s]); });
+        progress && progress(`${f.name}: đang giác sơ đồ ${ratioText(ratio, G)}`);
+        await new Promise(r => setTimeout(r, 0));
+        cache.set(k, nest(items, usable, res, f.gap));
+      }
+      return cache.get(k);
+    };
+    // thử nhiều phương án tác nghiệp, chọn phương án tốn ít vải nhất
+    const tried = new Set(), options = [];
+    const sizesTry = [...new Set([maxPer, maxPer - 1, maxPer - 2, Math.ceil(maxPer * .66)])].filter(x => x >= 1);
+    for (const mp of sizesTry) for (const alpha of [0.3, 1.2]) {
+      const plan = planCut(qty, mp, f.maxPlies, alpha);
+      const sig = plan.map(m => m.ratio.join('') + ':' + m.plies.join(',')).sort().join(';');
+      if (tried.has(sig)) continue; tried.add(sig);
+      if (options.length >= 5) break;
+      const rows = []; let bad = null, fabricM = 0;
+      for (const m of plan) {
+        const nk = await marker(m.ratio);
+        if (nk.error) { bad = nk.error; break; }
+        // chia bàn khi vượt số lớp tối đa
+        const plies = sum(m.plies), tables = Math.ceil(plies / f.maxPlies);
+        const len = nk.length / 100;
+        const meters = plies * (len + f.endLoss / 100) * (1 + f.waste / 100);
+        fabricM += meters;
+        rows.push({ ratio: m.ratio, plies: m.plies, total: plies, tables, len, eff: nk.eff, meters, placed: nk.placed });
+      }
+      if (bad) return { fabric: f, error: bad };
+      const nTables = sum(rows.map(r => r.tables));
+      // chi phí quy đổi: thêm 1 sơ đồ ~ 3 m, thêm 1 bàn ~ 1 m
+      options.push({ rows, fabricM, cost: fabricM + rows.length * 3 + nTables });
+    }
+    const best = options.sort((a, b) => a.cost - b.cost)[0];
+    best.rows.sort((a, b) => b.total - a.total);
+    const colorM = rowNames.map((_, c) => sum(best.rows.map(r => r.plies[c] * (r.len + f.endLoss / 100) * (1 + f.waste / 100))));
+    const colorQty = qty.map((r, c) => sum(r));
+    const cut = qty.map((_, c) => G.map((_, s) => sum(best.rows.map(r => r.plies[c] * r.ratio[s]))));
+    const pcs = sum(colorQty);
+    const overLen = best.rows.filter(r => r.len > f.maxLen + 0.001).length;
+    return {
+      fabric: f, sizes: G, rowNames, qty, cut, rows: best.rows, colorM, colorQty, meters: best.fabricM,
+      perPc: best.fabricM / pcs, pieces: pcs, usable, options: options.length, overLen,
+      eff: sum(best.rows.map(r => r.eff * r.len * r.total)) / sum(best.rows.map(r => r.len * r.total))
+    };
+  }
+  const ratioText = (r, sizes) => r.map((k, i) => k ? `${sizes[i]}×${k}` : '').filter(Boolean).join(' ');
+
+  return { parseDXF, parseRUL, polyArea, bbox, rect, nest, planCut, computeFabric, ratioText, norm };
+})();
+if (typeof module !== 'undefined') module.exports = Engine;
+
+</script>
+<script>
+/* UI */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const num = (v, d = 0) => { const n = parseFloat(String(v).replace(',', '.')); return Number.isFinite(n) ? n : d; };
+const fmt = (n, d = 2) => Number(n).toLocaleString('vi-VN', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+// ---------- LƯU TRỮ ----------
+const DB = {
+  db: null, mem: { styles: new Map(), files: new Map(), meta: new Map() },
+  open() {
+    return new Promise(res => {
+      try {
+        const r = indexedDB.open('sodo_dinhmuc', 2);
+        r.onupgradeneeded = () => { for (const n of ['styles', 'files', 'meta']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, { keyPath: 'id' }); };
+        r.onsuccess = () => { DB.db = r.result; res(true); };
+        r.onerror = () => res(false);
+      } catch (e) { res(false); }
+    });
+  },
+  req(store, mode, fn) {
+    return new Promise((res, rej) => {
+      const t = DB.db.transaction(store, mode), q = fn(t.objectStore(store));
+      t.oncomplete = () => res(q.result); t.onerror = t.onabort = () => rej(t.error);
+    });
+  },
+  all(s) { return DB.db ? DB.req(s, 'readonly', o => o.getAll()) : Promise.resolve([...DB.mem[s].values()]); },
+  get(s, id) { return DB.db ? DB.req(s, 'readonly', o => o.get(id)) : Promise.resolve(DB.mem[s].get(id)); },
+  put(s, v) { return DB.db ? DB.req(s, 'readwrite', o => o.put(v)) : Promise.resolve(DB.mem[s].set(v.id, v)); },
+  del(s, id) { return DB.db ? DB.req(s, 'readwrite', o => o.delete(id)) : Promise.resolve(DB.mem[s].delete(id)); }
+};
+
+let styles = [], cur = null, tab = 'files';
+const filt = { year: '', month: '', customer: '', q: '' };
+const FAB_TYPES = ['CHÍNH', 'PHỐI', 'LÓT', 'MEX', 'BÔNG', 'DỰNG', 'KẸP TẦNG'];
+const newFabric = name => {
+  const aux = /MEX|BÔNG|DỰNG|KẸP/.test(Engine.norm(name));
+  return { name, width: 150, edge: 1, shrinkL: 0, shrinkW: 0, gap: 0.2, endLoss: 3, waste: 1, extra: 0,
+    maxLen: aux ? 6 : 8, maxPlies: aux ? 120 : 80, maxPer: 8, rotate: aux ? '90' : '180', byColor: !aux, sizeMap: '', note: '' };
+};
+async function save() { cur.updated = Date.now(); await DB.put('styles', cur); }
+function stale() { if (cur.result) cur.result.stale = true; }
+function toast(msg, bad) {
+  const t = document.createElement('div'); t.className = 'toast' + (bad ? ' bad' : ''); t.textContent = msg;
+  $('#toasts').appendChild(t); setTimeout(() => t.remove(), bad ? 9000 : 4000);
+}
+
+// ---------- DANH SÁCH ----------
+function filtered() {
+  const q = filt.q.toLowerCase();
+  return styles.filter(s => (!filt.year || s.year == filt.year) && (!filt.month || s.month == filt.month) &&
+    (!filt.customer || s.customer === filt.customer) && (!q || (s.code + ' ' + s.customer + ' ' + (s.desc || '')).toLowerCase().includes(q)));
+}
+function renderFilters() {
+  const opt = (sel, list, label, val, text = x => x) => { $(sel).innerHTML = `<option value="">${label}</option>` + list.map(x => `<option value="${esc(x)}" ${String(x) === String(val) ? 'selected' : ''}>${esc(text(x))}</option>`).join(''); };
+  const years = [...new Set([2027, ...styles.map(s => s.year)])].sort();
+  opt('#fYear', years, 'Tất cả năm', filt.year);
+  opt('#fMonth', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 'Tất cả tháng', filt.month, m => 'Tháng ' + m);
+  opt('#fCus', [...new Set(styles.map(s => s.customer))].sort(), 'Tất cả khách hàng', filt.customer);
+}
+function renderTree() {
+  const list = filtered().sort((a, b) => a.year - b.year || a.month - b.month || a.customer.localeCompare(b.customer) || a.code.localeCompare(b.code));
+  let h = '', y, m, c;
+  for (const s of list) {
+    if (s.year !== y) { y = s.year; m = c = null; h += `<div class="ty">Năm ${y}</div>`; }
+    if (s.month !== m) { m = s.month; c = null; h += `<div class="tm">Tháng ${m}</div>`; }
+    if (s.customer !== c) { c = s.customer; h += `<div class="tc">${esc(c)}</div>`; }
+    h += `<div class="item"><button class="ts ${cur && cur.id === s.id ? 'on' : ''}" data-open="${s.id}">${esc(s.code)}${s.result ? '<span class="dot" title="Đã tính"></span>' : ''}</button><button class="x" data-del="${s.id}" title="Xoá mã này">✕</button></div>`;
+  }
+  $('#tree').innerHTML = h || `<p class="muted pad">${styles.length ? 'Không có mã hàng khớp bộ lọc.' : 'Chưa có mã hàng nào.'}</p>`;
+  $('#count').textContent = `${list.length} mã hàng`;
+}
+function refresh() { renderFilters(); renderTree(); renderMain(); }
+
+// ---------- TRANG CHÍNH ----------
+const TABS = [['files', 'Tài liệu'], ['qty', 'Sản lượng'], ['fab', 'Loại vải'], ['pat', 'Mẫu rập'], ['cut', 'Tác nghiệp cắt'], ['dm', 'Định mức']];
+function renderMain() {
+  const M = $('#main');
+  if (!cur) {
+    M.innerHTML = `<div class="empty"><h2>Chọn hoặc tạo một mã hàng</h2>
+    <ol><li>Bấm <b>Chọn folder dữ liệu</b> để đọc folder trên máy (Năm / Tháng / Khách hàng / Mã hàng / SDMN - DM), hoặc bấm <b>+ Mã hàng mới</b>, chọn năm, tháng, khách hàng.</li><li>Tải file: DXF mẫu rập, file sản lượng Excel, tài liệu kỹ thuật (hoặc 1 file .zip gồm tất cả).</li>
+    <li>Kiểm tra sản lượng, loại vải, chi tiết rập.</li><li>Vào <b>Tác nghiệp cắt</b> → <b>Tính tối ưu</b>.</li></ol>
+    <p><button class="btn pri" data-act="new">+ Mã hàng mới</button> <button class="btn" data-act="demo">Tạo mã hàng mẫu để xem thử</button></p></div>`;
+    return;
+  }
+  M.innerHTML = `<header class="sh"><div><div class="muted">${cur.year} · Tháng ${cur.month} · ${esc(cur.customer)}</div><h2>${esc(cur.code)}</h2><div>${esc(cur.desc || '')}</div></div>
+  <div class="row"><button class="btn" data-act="edit">Sửa</button><button class="btn danger" data-act="delstyle">Xoá</button></div></header>
+  <nav class="tabs">${TABS.map(([k, t]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</nav><section id="pane"></section>`;
+  ({ files: paneFiles, qty: paneQty, fab: paneFab, pat: panePat, cut: paneCut, dm: paneDM })[tab]($('#pane'));
+}
+const srcBar = label => `<div class="row"><button class="btn pri" data-act="stylefolder">📁 Lấy từ folder ổ E</button><label class="btn">${label}<input type="file" class="tabup" multiple hidden></label></div>`;
+function paneFiles(P) {
+  P.innerHTML = `<div class="row"><button class="btn pri" data-act="stylefolder">📁 Lấy từ folder ổ E</button></div><label class="drop" id="drop"><input type="file" id="up" multiple hidden>
+  <b>Kéo thả hoặc bấm để tải file</b><span>DXF · Excel/CSV sản lượng · MDL Lectra · PDF, Word, ảnh thông số · ZIP gồm nhiều file</span></label>
+  <div class="row"><label>Đơn vị DXF <select id="unit"><option value="">Tự nhận</option><option value="mm">mm</option><option value="cm">cm</option><option value="inch">inch</option></select></label>
+  <button class="btn" data-act="tpl">Tải file Excel sản lượng mẫu</button></div>
+  <div class="scroll"><table><tr><th>Tên file</th><th>Loại</th><th>Dung lượng</th><th></th></tr>
+  ${cur.files.map(f => `<tr><td>${esc(f.name)}</td><td>${esc(f.kind)}</td><td class="n">${fmt(f.size / 1024, 0)} KB</td><td class="r"><button class="btn sm" data-dl="${f.id}">Tải về</button> <button class="btn sm danger" data-rmfile="${f.id}">Xoá</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Chưa có file.</td></tr>'}</table></div>
+  <p class="note"><b>Mẫu Lectra .MDL:</b> đây là định dạng đóng của Lectra, app chỉ lưu và cho tải lại, không đọc được hình chi tiết. Để tính sơ đồ, trong Modaris hãy xuất DXF (AAMA hoặc ASTM) của đủ các cỡ rồi tải lên đây.</p>`;
+  const up = $('#up'), drop = $('#drop');
+  up.onchange = () => addFiles([...up.files]);
+  drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+  drop.ondragleave = () => drop.classList.remove('over');
+  drop.ondrop = e => { e.preventDefault(); addFiles([...e.dataTransfer.files]); };
+}
+async function addFiles(files) {
+  const unit = $('#unit') ? $('#unit').value : '';
+  const style = cur;
+  for (const f of files) {
+    try {
+      if (/\.zip$/i.test(f.name)) {
+        if (!window.JSZip) throw new Error('Chưa tải được thư viện ZIP (cần mạng).');
+        const z = await JSZip.loadAsync(f);
+        const inner = [];
+        for (const e of Object.values(z.files)) if (!e.dir && !/__MACOSX|\/\./.test(e.name)) inner.push(new File([await e.async('blob')], e.name.split('/').pop()));
+        await addFiles(inner); continue;
+      }
+      const ext = (f.name.split('.').pop() || '').toLowerCase();
+      let kind = 'Tài liệu';
+      if (ext === 'dxf') kind = 'Mẫu DXF';
+      else if (ext === 'mdl') kind = 'Mẫu Lectra MDL';
+      else if (ext === 'rul') kind = 'Bảng nhảy cỡ RUL';
+      else if (['xlsx', 'xls', 'csv'].includes(ext)) {
+        kind = await importQty(style, f) ? 'Sản lượng' : 'Tài liệu';
+        if (kind === 'Tài liệu') toast(`${f.name}: chưa nhận ra bảng sản lượng hoặc bảng vải (cần dòng tiêu đề bắt đầu bằng "Màu" hoặc "Loại vải").`, true);
+      }
+      const id = uid();
+      await DB.put('files', { id, styleId: style.id, name: f.name, blob: f });
+      style.files.push({ id, name: f.name, size: f.size, kind });
+    } catch (e) { toast(`${f.name}: ${e.message || e}`, true); }
+  }
+  if (files.some(f => /\.(dxf|rul)$/i.test(f.name))) await reparse(style, unit);
+  try { await save(); } catch (e) { toast('Không lưu được (bộ nhớ trình duyệt đầy?).', true); }
+  refresh();
+}
+function guessFabric(text) {
+  const t = Engine.norm(text);
+  if (/LINING|LOT|LÓT/.test(t)) return 'LÓT';
+  if (/MEX|FUS|INTERLIN|KEO/.test(t)) return 'MEX';
+  if (/PAD|WADD|BONG|BÔNG/.test(t)) return 'BÔNG';
+  if (/DUNG|DỰNG/.test(t)) return 'DỰNG';
+  if (/CONTRAST|COMBO|PHOI|PHỐI/.test(t)) return 'PHỐI';
+  if (/KEP|KẸP/.test(t)) return 'KẸP TẦNG';
+  return 'CHÍNH';
+}
+function ensureFabric(s, name) { if (!s.fabrics.some(f => Engine.norm(f.name) === Engine.norm(name))) s.fabrics.push(newFabric(name)); }
+const PARSER = 3;
+const stem = n => n.split('/').pop().replace(/\.[^.]+$/, '').trim().toLowerCase();
+async function reparse(s, unit) { // đọc lại mọi DXF (kèm RUL cùng tên) từ file đã lưu
+  const ruls = s.files.filter(f => /\.rul$/i.test(f.name)), dxfs = s.files.filter(f => /\.dxf$/i.test(f.name));
+  const old = s.pieces;
+  let next = old.filter(p => p.src === 'manual' || p.src === 'demo');
+  for (const f of dxfs) {
+    const src = f.rel || f.name;
+    if (unit !== undefined) f.unit = unit;
+    try {
+      const rulF = ruls.find(x => stem(x.name) === stem(f.name)) || (ruls.length === 1 && dxfs.length === 1 ? ruls[0] : null);
+      const text = await (await DB.get('files', f.id)).blob.text();
+      const r = Engine.parseDXF(text, f.unit || '', rulF ? await (await DB.get('files', rulF.id)).blob.text() : null);
+      for (const p of r.pieces) {
+        let size = p.size;
+        if (!p.graded && !size) { const m = /[_\- ](XXS|XS|S|M|L|XL|XXL|XXXL|[1-6]XL?|\d{2,3})\.dxf$/i.exec(f.name); size = m ? m[1].toUpperCase() : '*'; }
+        const prev = old.find(o => o.src === src && o.name === p.name && o.edited);
+        const fabric = prev ? prev.fabric : guessFabric(p.material || p.name);
+        ensureFabric(s, fabric);
+        next.push({ id: uid(), src, name: p.name, size: String(size).toUpperCase(), fabric, qty: prev ? prev.qty : p.qty, pair: prev ? prev.pair : p.qty % 2 === 0, edited: !!prev, graded: p.graded, poly: p.poly });
+      }
+      f.err = '';
+      f.info = `${r.count} chi tiết · ` + (r.sizes ? `nhảy cỡ theo ${rulF.name}: ${r.sizes.join(' ')} (cỡ gốc ${r.sample})` : `cỡ: ${[...new Set(r.pieces.map(p => p.size || '?'))].join(' ')} · không có file RUL cùng tên`) +
+        ` · đơn vị ${r.unit}${r.guessed ? ' (tự đoán)' : ''}` + (r.ungraded.length ? ` · KHÔNG có điểm nhảy cỡ: ${r.ungraded.join(', ')}` : '');
+    } catch (e) { f.err = e.message || String(e); f.info = ''; toast(`${f.name}: ${f.err}`, true); }
+  }
+  s.pieces = next; s.parser = PARSER; s.verified = false;
+  if (s.result) s.result.stale = true;
+}
+// ---------- SẢN LƯỢNG ----------
+const bare = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'D').toUpperCase().replace(/\s+/g, ' ').trim();
+const FAB_NAMES = { CHINH: 'CHÍNH', LOT: 'LÓT', PHOI: 'PHỐI', MEX: 'MEX', BONG: 'BÔNG', DUNG: 'DỰNG', 'KEP TANG': 'KẸP TẦNG', KEP: 'KẸP TẦNG' };
+function fabricLabel(v) {
+  const m = /^(?:VAI )?(CHINH|LOT|PHOI|MEX|BONG|DUNG|KEP TANG|KEP)(?: ?(\d+))?$/.exec(bare(v));
+  return m ? FAB_NAMES[m[1]] + (m[2] ? ' ' + m[2] : '') : null;
+}
+// Bảng kiểu: [MÀU 1 | CỠ | XS | S …] / [SẢN LƯỢNG | | 16 | 507 …], cột bên phải ghi loại vải (ô gộp)
+function parseBlocks(rows, merges = []) {
+  const labels = [], blocks = [];
+  rows.forEach((r, i) => r.forEach((v, j) => {
+    const name = fabricLabel(v); if (!name) return;
+    const m = merges.find(g => g.s.r === i && g.s.c === j);
+    labels.push({ name, from: i, to: m ? m.e.r : i });
+  }));
+  rows.forEach((r, i) => {
+    const c = r.findIndex(v => /^(CO|SIZE|CO\/SIZE|SIZE\/CO)$/.test(bare(v)));
+    if (c < 0) return;
+    const cols = [];
+    for (let j = c + 1; j < r.length; j++) {
+      const v = String(r[j] ?? '').trim();
+      if (!v) { if (cols.length) break; continue; }
+      if (fabricLabel(v) || /^(TONG|TOTAL)/.test(bare(v))) break;
+      cols.push([j, v.toUpperCase()]);
+    }
+    const q = rows.slice(i + 1, i + 4).find(x => x && x.slice(0, c + 1).some(v => /^(SAN LUONG|SL|QTY|QUANTITY)/.test(bare(v))));
+    if (!cols.length || !q) return;
+    const color = r.slice(0, c).map(v => String(v ?? '').trim()).filter(Boolean).join(' ') || 'MÀU ' + (blocks.length + 1);
+    const label = labels.find(l => i >= l.from && i <= l.to) || labels.filter(l => l.from <= i + 1).pop() || labels[0];
+    blocks.push({ fabric: label ? label.name : 'CHÍNH', color, sizes: cols.map(x => x[1]), qty: cols.map(([j]) => Math.max(0, Math.round(num(String(q[j] ?? '').replace(/[.,](?=\d{3}\b)/g, ''))))) });
+  });
+  return blocks;
+}
+function tableOf(blocks) {
+  const sizes = [...new Set(blocks.flatMap(b => b.sizes))], colors = [];
+  for (const b of blocks) {
+    let c = colors.find(x => x.name === b.color);
+    if (!c) colors.push(c = { name: b.color, qty: sizes.map(() => 0) });
+    b.sizes.forEach((s, i) => c.qty[sizes.indexOf(s)] += b.qty[i]);
+  }
+  return { sizes, colors };
+}
+function applyBlocks(s, blocks) {
+  const by = new Map();
+  blocks.forEach(b => { if (!by.has(b.fabric)) by.set(b.fabric, []); by.get(b.fabric).push(b); });
+  const main = by.has('CHÍNH') ? 'CHÍNH' : by.keys().next().value;
+  Object.assign(s, tableOf(by.get(main)));
+  s.fabrics.forEach(f => delete f.own);
+  for (const [name, list] of by) {
+    ensureFabric(s, name);
+    if (name !== main) s.fabrics.find(f => Engine.norm(f.name) === Engine.norm(name)).own = tableOf(list);
+  }
+  toast(`Đã đọc sản lượng: ${s.colors.length} màu, cỡ ${s.sizes.join(' ')}; loại vải ${[...by.keys()].join(', ')}.`);
+}
+function parseQtyRows(rows) {
+  const hi = rows.findIndex(r => r && /^(màu|mau|color|colour)/i.test(String(r[0] || '').trim()));
+  if (hi < 0) return null;
+  const head = rows[hi].slice(1).map(x => String(x ?? '').trim());
+  const idx = head.map((h, i) => h && !/^(tổng|tong|total)/i.test(h) ? i : -1).filter(i => i >= 0);
+  const colors = [];
+  for (const r of rows.slice(hi + 1)) {
+    const name = String(r?.[0] ?? '').trim();
+    if (!name) break;
+    if (/^(tổng|tong|total)/i.test(name)) continue;
+    colors.push({ name, qty: idx.map(i => Math.max(0, Math.round(num(r[i + 1])))) });
+  }
+  return colors.length ? { sizes: idx.map(i => head[i]), colors } : null;
+}
+const FAB_COLS = [['name', 'Loại vải'], ['width', 'Khổ vải (cm)'], ['edge', 'Chừa biên mỗi bên (cm)'], ['shrinkL', 'Co dọc %'], ['shrinkW', 'Co ngang %'], ['gap', 'Khe hở chi tiết (cm)'], ['endLoss', 'Hao đầu bàn (cm/lớp)'], ['waste', 'Hao hụt %'], ['extra', 'Cắt dư %'], ['maxLen', 'Dài bàn tối đa (m)'], ['maxPlies', 'Số lớp tối đa'], ['maxPer', 'SP tối đa/sơ đồ'], ['rotate', 'Xoay (0/180/90)'], ['byColor', 'Cắt theo màu (C/K)'], ['sizeMap', 'Gộp cỡ'], ['note', 'Ghi chú']];
+async function importQty(s, f) {
+  if (!window.XLSX && /\.csv$/i.test(f.name)) {
+    const rows = (await f.text()).replace(/^\ufeff/, '').split(/\r?\n/).map(l => l.split(/\t|;|,/).map(x => x.trim()));
+    const bl = parseBlocks(rows);
+    if (bl.length) { applyBlocks(s, bl); if (s.result) s.result.stale = true; return true; }
+    const q = parseQtyRows(rows);
+    if (q) { s.sizes = q.sizes; s.colors = q.colors; if (s.result) s.result.stale = true; toast(`Đã đọc sản lượng: ${q.colors.length} màu, ${q.sizes.length} cỡ.`); }
+    return !!q;
+  }
+  if (!window.XLSX) throw new Error('Chưa tải được thư viện Excel (cần mạng). Hãy dán sản lượng ở tab Sản lượng.');
+  const wb = /\.csv$/i.test(f.name) ? XLSX.read(await f.text(), { type: 'string', raw: true }) : XLSX.read(await f.arrayBuffer());
+  let ok = false;
+  const all = [];
+  for (const n of wb.SheetNames) all.push(...parseBlocks(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '' }), wb.Sheets[n]['!merges'] || []));
+  if (all.length) { applyBlocks(s, all); ok = true; }
+  for (const n of wb.SheetNames) {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '' });
+    const q = all.length ? null : parseQtyRows(rows);
+    if (q) { s.sizes = q.sizes; s.colors = q.colors; ok = true; toast(`Đã đọc sản lượng: ${q.colors.length} màu, ${q.sizes.length} cỡ.`); }
+    const hi = rows.findIndex(r => /^(loại vải|loai vai)/i.test(String(r[0] || '').trim()));
+    if (hi >= 0) {
+      const head = rows[hi].map(x => String(x).trim().toLowerCase());
+      for (const r of rows.slice(hi + 1)) {
+        const name = String(r[0] || '').trim(); if (!name) continue;
+        ensureFabric(s, name);
+        const fb = s.fabrics.find(x => Engine.norm(x.name) === Engine.norm(name));
+        for (const [k, label] of FAB_COLS.slice(1)) {
+          const i = head.indexOf(label.toLowerCase()); if (i < 0 || String(r[i]).trim() === '') continue;
+          const v = String(r[i]).trim();
+          if (k === 'byColor') fb[k] = !/^(k|không|khong|0|no)/i.test(v);
+          else if (k === 'rotate') fb[k] = ['0', '180', '90'].includes(v) ? v : fb[k];
+          else if (k === 'sizeMap' || k === 'note') fb[k] = v;
+          else fb[k] = Math.max(0, num(v, fb[k]));
+        }
+        ok = true;
+      }
+    }
+  }
+  if (ok && s.result) s.result.stale = true;
+  return ok;
+}
+function paneQty(P) {
+  const tot = i => cur.colors.reduce((a, c) => a + (c.qty[i] || 0), 0);
+  P.innerHTML = srcBar('Tải file sản lượng') + `<div class="row"><label>Danh sách cỡ <input id="sizes" value="${esc(cur.sizes.join(', '))}" size="30"></label>
+  <button class="btn" data-act="addcolor">+ Màu</button></div>
+  <div class="scroll"><table><tr><th>Màu vải</th>${cur.sizes.map(s => `<th>${esc(s)}</th>`).join('')}<th>Tổng</th><th></th></tr>
+  ${cur.colors.map((c, ci) => `<tr><td><input data-cname="${ci}" value="${esc(c.name)}"></td>${cur.sizes.map((_, i) => `<td><input class="q" type="number" min="0" data-q="${ci},${i}" value="${c.qty[i] || 0}"></td>`).join('')}<td class="n"><b>${c.qty.reduce((a, b) => a + (b || 0), 0)}</b></td><td><button class="btn sm danger" data-rmcolor="${ci}">Xoá</button></td></tr>`).join('')}
+  <tr class="tot"><td>Tổng</td>${cur.sizes.map((_, i) => `<td class="n">${tot(i)}</td>`).join('')}<td class="n">${cur.sizes.reduce((a, _, i) => a + tot(i), 0)}</td><td></td></tr></table></div>
+  ${cur.fabrics.filter(f => f.own).map(f => `<div class="card"><h3>Sản lượng riêng của vải ${esc(f.name)}</h3><div class="scroll"><table><tr><th>Màu</th>${f.own.sizes.map(x => `<th>${esc(x)}</th>`).join('')}<th>Tổng</th></tr>${f.own.colors.map(c => `<tr><td>${esc(c.name)}</td>${c.qty.map(q => `<td class="n">${q}</td>`).join('')}<td class="n"><b>${c.qty.reduce((a, b) => a + b, 0)}</b></td></tr>`).join('')}</table></div></div>`).join('')}
+  <details><summary>Dán từ Excel</summary><p class="muted">Dán nguyên bảng Màu / Cỡ / Sản lượng, hoặc bảng có dòng đầu: Màu, S, M, L…</p><textarea id="paste" rows="5"></textarea><button class="btn" data-act="paste">Nhập</button></details>`;
+}
+// ---------- LOẠI VẢI ----------
+function paneFab(P) {
+  const field = (f, i, k, label) => {
+    let c;
+    if (k === 'rotate') c = `<select data-fab="${i},${k}">${[['0', 'Một chiều (vải tuyết, hoa)'], ['180', 'Xoay 180°'], ['90', 'Xoay tự do 90° (mex, bông)']].map(([v, t]) => `<option value="${v}" ${f[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+    else if (k === 'byColor') c = `<select data-fab="${i},${k}"><option value="1" ${f[k] ? 'selected' : ''}>Có</option><option value="" ${f[k] ? '' : 'selected'}>Không (dùng chung)</option></select>`;
+    else if (k === 'note') c = `<textarea rows="2" data-fab="${i},${k}">${esc(f[k])}</textarea>`;
+    else c = `<input data-fab="${i},${k}" value="${esc(f[k])}" ${k === 'sizeMap' ? 'placeholder="S>M, XXL>XL"' : ''}>`;
+    return `<label class="${k === 'note' ? 'wide' : ''}">${label}${c}</label>`;
+  };
+  P.innerHTML = srcBar('Tải file Excel khai vải') + `<div class="row"><select id="newfab">${FAB_TYPES.map(t => `<option>${t}</option>`).join('')}</select><button class="btn" data-act="addfab">+ Thêm loại vải</button></div>
+  ${cur.fabrics.map((f, i) => `<div class="card"><div class="row between"><h3>${esc(f.name)}</h3><button class="btn sm danger" data-rmfab="${i}">Xoá</button></div>
+  <div class="grid">${FAB_COLS.map(([k, l]) => field(f, i, k, l)).join('')}</div></div>`).join('') || '<p class="muted">Chưa có loại vải.</p>'}
+  <p class="note"><b>Gộp cỡ:</b> <code>S&gt;M</code> nghĩa là cỡ S được cắt bằng mẫu cỡ M (hay dùng cho mex, dựng, bông). Ghi chú chỉ để người đọc; muốn ảnh hưởng tới chiều dài sơ đồ thì nhập vào các ô số.</p>`;
+}
+// ---------- MẪU RẬP ----------
+const svgPiece = p => { const b = Engine.bbox(p); return `<svg viewBox="-1 -1 ${b.w + 2} ${b.h + 2}" class="pc"><polygon points="${p.map(q => q[0].toFixed(1) + ',' + (b.h - q[1]).toFixed(1)).join(' ')}"/></svg>`; };
+const groupKey = p => p.src + '|' + p.name + '|' + (p.graded ? '' : p.id);
+function groups() { const m = new Map(); cur.pieces.forEach(p => { const k = groupKey(p); if (!m.has(k)) m.set(k, []); m.get(k).push(p); }); return [...m.values()]; }
+function nestSVG(list) {
+  const bs = list.map(p => Engine.bbox(p.poly)), W = Math.max(...bs.map(b => b.w)), H = Math.max(...bs.map(b => b.h));
+  return `<svg viewBox="-1 -1 ${W + 2} ${H + 2}" class="pc">${list.map(p => `<polygon points="${p.poly.map(q => q[0].toFixed(1) + ',' + (H - q[1]).toFixed(1)).join(' ')}"/>`).join('')}</svg>`;
+}
+function panePat(P) {
+  const dxf = cur.files.filter(f => /\.dxf$/i.test(f.name)), G = groups(), graded = cur.pieces.some(p => p.graded);
+  P.innerHTML = srcBar('Tải file mẫu DXF + RUL') +
+  (dxf.length ? `<div class="card"><h3>Kết quả đọc mẫu</h3>${dxf.map(f => `<p class="${f.err ? 'warn' : ''}"><b>${esc(f.name)}</b>: ${esc(f.err || f.info || 'chưa đọc')}</p>`).join('')}
+    <div class="row"><button class="btn" data-act="reparse">Đọc lại mẫu</button>${graded ? `<label><input type="checkbox" id="verified" ${cur.verified ? 'checked' : ''}> Tôi đã đối chiếu kích thước các cỡ với Modaris, đúng</label>` : ''}</div></div>` : '') +
+  `<p class="muted">Kiểm tra vải, số lượng/SP và kích thước từng cỡ. Dài = chiều canh sợi. Cỡ <code>*</code> = dùng chung mọi cỡ.</p>
+  <div class="scroll"><table><tr><th>Hình (các cỡ chồng nhau)</th><th>Tên chi tiết</th><th>Loại vải</th><th>SL/SP</th><th>Đối xứng</th><th>Cỡ: dài × rộng (cm)</th><th></th></tr>
+  ${G.map(list => { const p = list[0], i = cur.pieces.indexOf(p); return `<tr><td>${nestSVG(list)}</td><td><input data-pc="${i},name" value="${esc(p.name)}"><div class="muted">${esc(p.src.split('/').pop())}</div></td>
+  <td><select data-pc="${i},fabric">${cur.fabrics.map(f => `<option ${Engine.norm(f.name) === Engine.norm(p.fabric) ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></td>
+  <td><input class="q" type="number" min="0" data-pc="${i},qty" value="${p.qty}"></td><td><input type="checkbox" data-pc="${i},pair" ${p.pair ? 'checked' : ''}></td>
+  <td>${list.map(x => { const b = Engine.bbox(x.poly); return `<span class="sz"><b>${esc(x.size)}</b> ${fmt(b.w, 1)}×${fmt(b.h, 1)}</span>`; }).join('')}${p.graded ? '' : ` <input class="q" data-pc="${i},size" value="${esc(p.size)}" title="Cỡ">`}</td>
+  <td><button class="btn sm" data-rot="${i}">Xoay 90°</button> <button class="btn sm danger" data-rmpc="${i}">Xoá</button></td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">Chưa có chi tiết. Lấy từ folder, tải DXF, hoặc nhập tay bên dưới.</td></tr>'}</table></div>
+  <div class="card"><h3>Nhập chi tiết bằng tay (dải mex, bông, chi tiết chữ nhật)</h3><div class="grid">
+  <label>Tên<input id="m_name"></label><label>Cỡ<input id="m_size" value="*"></label><label>Loại vải<select id="m_fab">${(cur.fabrics.length ? cur.fabrics.map(f => f.name) : FAB_TYPES).map(n => `<option>${esc(n)}</option>`).join('')}</select></label>
+  <label>Dài (cm)<input id="m_l"></label><label>Rộng (cm)<input id="m_w"></label><label>SL/SP<input id="m_q" value="1"></label><label>Độ đầy % (100 = chữ nhật)<input id="m_f" value="100"></label></div>
+  <button class="btn" data-act="addpiece">+ Thêm chi tiết</button></div>`;
+}
+// ---------- TÍNH ----------
+function ungradedDXF(s) { // có file .RUL nhưng chưa nhảy được cỡ
+  const ruls = new Set(s.files.filter(f => /\.rul$/i.test(f.name)).map(f => stem(f.name)));
+  return s.files.filter(f => /\.dxf$/i.test(f.name) && ruls.has(stem(f.name)) &&
+    (f.err || new Set(s.pieces.filter(p => stem(p.src) === stem(f.name)).map(p => p.size)).size < 2)).map(f => f.name);
+}
+async function compute() {
+  const s = cur;
+  if (!s.sizes.length || !s.colors.some(c => c.qty.some(q => q > 0))) return toast('Chưa có sản lượng.', true);
+  if (!s.fabrics.length || !s.pieces.length) return toast('Cần có loại vải và chi tiết rập.', true);
+  const ungraded = ungradedDXF(s);
+  if (ungraded.length) { s.result = null; await DB.put('styles', s); refresh(); return toast(`Chưa tính được: ${ungraded.join(', ')} đi kèm file .RUL nhưng chưa nhảy được cỡ (xem lỗi ở tab Mẫu rập). Tính lúc này định mức sẽ sai.`, true); }
+  const busy = $('#busy'); busy.hidden = false;
+  try {
+    const out = [];
+    for (const f of s.fabrics) out.push(await Engine.computeFabric(f, s.pieces, s.sizes, s.colors, m => $('#busytext').textContent = m));
+    s.result = { at: Date.now(), fabrics: out, stale: false };
+    await DB.put('styles', s);
+  } catch (e) { console.error(e); toast('Lỗi khi tính: ' + e.message, true); }
+  busy.hidden = true; refresh();
+}
+const mname = (r, i) => `${r.fabric.name}-SĐ${i + 1}`;
+function markerSVG(m, width) {
+  const L = m.len * 100;
+  return `<svg class="marker" viewBox="0 0 ${L} ${width}" preserveAspectRatio="xMinYMin meet"><rect width="${L}" height="${width}" class="bed"/>${m.placed.map(p => {
+    const b = Engine.bbox(p.poly);
+    return `<polygon points="${p.poly.map(q => (q[0] + p.x).toFixed(1) + ',' + (q[1] + p.y).toFixed(1)).join(' ')}"><title>${esc(p.label)} – ${esc(p.size)}</title></polygon>` +
+      (b.w > 12 && b.h > 8 ? `<text x="${p.x + b.w / 2}" y="${p.y + b.h / 2}">${esc(p.size)}</text>` : '');
+  }).join('')}</svg>`;
+}
+function calcBar() {
+  return `<div class="row"><button class="btn pri" data-act="calc">${cur.result ? 'Tính lại' : 'Tính tối ưu'}</button>
+  ${cur.result ? '<button class="btn" data-act="xlsx">Xuất Excel</button><button class="btn" data-act="csv">Phiếu khai sơ đồ (CSV)</button><button class="btn" data-act="print">In / PDF</button>' : ''}</div>
+  ${cur.pieces.some(p => p.graded) && !cur.verified ? '<p class="warn"><b>Cỡ được nhảy từ file RUL, chưa đối chiếu.</b> So kích thước ở tab Mẫu rập với Modaris trước khi dùng định mức.</p>' : ''}
+  ${cur.result?.stale ? '<p class="warn">Dữ liệu đã thay đổi sau lần tính này. Bấm <b>Tính lại</b>.</p>' : ''}`;
+}
+function paneCut(P) {
+  const R = cur.result;
+  P.innerHTML = calcBar() + (!R ? '<p class="muted">Chưa tính.</p>' : R.fabrics.map(r => {
+    if (r.error) return `<div class="card"><h3>${esc(r.fabric.name)}</h3><p class="warn">${esc(r.error)}</p></div>`;
+    const diff = r.cut.some((row, c) => row.some((v, s) => v !== r.qty[c][s]));
+    return `<div class="card"><h3>${esc(r.fabric.name)} <span class="muted">khổ ${r.fabric.width} cm (cắt ${fmt(r.usable, 1)}) · hiệu suất ${fmt(r.eff * 100, 1)}%</span></h3>
+    ${r.fabric.note ? `<p class="note">${esc(r.fabric.note)}</p>` : ''}${r.overLen ? '<p class="warn">Có sơ đồ dài hơn chiều dài bàn. Giảm "SP tối đa/sơ đồ" rồi tính lại.</p>' : ''}
+    <div class="scroll"><table><tr><th>Sơ đồ</th><th>Tỉ lệ cỡ</th>${r.rowNames.map(n => `<th>Lớp: ${esc(n)}</th>`).join('')}<th>Tổng lớp</th><th>Số bàn</th><th>Dài SĐ (m)</th><th>Hiệu suất</th><th>Vải (m)</th></tr>
+    ${r.rows.map((m, i) => `<tr><td>${esc(mname(r, i))}</td><td>${esc(Engine.ratioText(m.ratio, r.sizes))}</td>${m.plies.map(p => `<td class="n">${p}</td>`).join('')}<td class="n">${m.total}</td><td class="n">${m.tables}</td><td class="n">${fmt(m.len)}</td><td class="n">${fmt(m.eff * 100, 1)}%</td><td class="n">${fmt(m.meters, 1)}</td></tr>`).join('')}</table></div>
+    <p class="${diff ? 'warn' : 'ok'}">${diff ? 'Số cắt lệch so với sản lượng – kiểm tra lại.' : `Cắt đủ đúng ${r.pieces} SP theo từng màu, cỡ.`}</p>
+    ${r.rows.map((m, i) => `<details ${i ? '' : 'open'}><summary>${esc(mname(r, i))} — ${esc(Engine.ratioText(m.ratio, r.sizes))} — ${fmt(m.len)} m</summary><div class="scroll">${markerSVG(m, r.usable)}</div></details>`).join('')}</div>`;
+  }).join(''));
+}
+function paneDM(P) {
+  const R = cur.result;
+  P.innerHTML = calcBar() + (!R ? '<p class="muted">Chưa tính.</p>' : `<div class="card"><h3>Định mức theo loại vải</h3><div class="scroll"><table><tr><th>Loại vải</th><th>Khổ (cm)</th><th>Số SP</th><th>Tổng vải (m)</th><th>Định mức (m/SP)</th><th>Hiệu suất SĐ</th></tr>
+  ${R.fabrics.map(r => r.error ? `<tr><td>${esc(r.fabric.name)}</td><td colspan="5" class="warn">${esc(r.error)}</td></tr>` : `<tr><td>${esc(r.fabric.name)}</td><td class="n">${r.fabric.width}</td><td class="n">${r.pieces}</td><td class="n">${fmt(r.meters, 1)}</td><td class="n"><b>${fmt(r.perPc, 3)}</b></td><td class="n">${fmt(r.eff * 100, 1)}%</td></tr>`).join('')}</table></div></div>
+  <div class="card"><h3>Vải cần theo màu</h3><div class="scroll"><table><tr><th>Loại vải</th><th>Màu</th><th>Số SP</th><th>Vải (m)</th></tr>
+  ${R.fabrics.filter(r => !r.error).map(r => r.rowNames.map((n, c) => `<tr><td>${esc(r.fabric.name)}</td><td>${esc(n)}</td><td class="n">${r.colorQty[c]}</td><td class="n">${fmt(r.colorM[c], 1)}</td></tr>`).join('')).join('')}</table></div></div>
+  <p class="note">Sơ đồ do app tự xếp để <b>ước tính</b>, chưa phải kết quả tối ưu tuyệt đối. Trước khi đặt vải, hãy giác lại trên Diamino/Gerber và so chiều dài. Định mức = (dài sơ đồ + hao đầu bàn) × số lớp × (1 + hao hụt %) / số SP.</p>`);
+}
+// ---------- XUẤT ----------
+function download(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+const safe = s => s.replace(/[\\/:*?"<>|]+/g, '-');
+function cutRows() {
+  const out = [];
+  for (const r of cur.result.fabrics) {
+    if (r.error) { out.push([r.fabric.name, r.error]); continue; }
+    out.push([`${r.fabric.name} – khổ ${r.fabric.width} cm`], ['Sơ đồ', 'Tỉ lệ cỡ', ...r.rowNames.map(n => 'Lớp ' + n), 'Tổng lớp', 'Số bàn', 'Dài SĐ (m)', 'Hiệu suất %', 'Vải (m)']);
+    r.rows.forEach((m, i) => out.push([mname(r, i), Engine.ratioText(m.ratio, r.sizes), ...m.plies, m.total, m.tables, +m.len.toFixed(3), +(m.eff * 100).toFixed(1), +m.meters.toFixed(2)]));
+    out.push([]);
+  }
+  return out;
+}
+function exportXLSX() {
+  if (!window.XLSX) return toast('Chưa tải được thư viện Excel (cần mạng).', true);
+  const wb = XLSX.utils.book_new(), add = (n, a) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a), n);
+  const head = [...(cur.pieces.some(p => p.graded) && !cur.verified ? [['CHƯA ĐỐI CHIẾU CỠ NHẢY TỪ RUL VỚI MODARIS']] : []), ['Khách hàng', cur.customer], ['Mã hàng', cur.code], ['Năm/Tháng', `${cur.year}/${cur.month}`], []];
+  add('TacNghiepCat', head.concat(cutRows()));
+  add('DinhMuc', head.concat([['Loại vải', 'Khổ (cm)', 'Số SP', 'Tổng vải (m)', 'Định mức (m/SP)']], cur.result.fabrics.filter(r => !r.error).map(r => [r.fabric.name, r.fabric.width, r.pieces, +r.meters.toFixed(2), +r.perPc.toFixed(4)])));
+  add('SanLuong', [['Màu', ...cur.sizes], ...cur.colors.map(c => [c.name, ...cur.sizes.map((_, i) => c.qty[i] || 0)])]);
+  XLSX.writeFile(wb, safe(`TNC_DM_${cur.customer}_${cur.code}.xlsx`));
+}
+function exportCSV() {
+  const rows = [['Mã hàng', 'Tên sơ đồ', 'Loại vải', 'Khổ cắt (cm)', 'Cỡ', 'Số SP/sơ đồ', 'Chiều xoay', 'Co dọc %', 'Co ngang %', 'Khe hở (cm)', 'Gộp cỡ', 'Dài ước tính (m)']];
+  for (const r of cur.result.fabrics) if (!r.error) r.rows.forEach((m, i) => r.sizes.forEach((s, k) => m.ratio[k] && rows.push([cur.code, mname(r, i), r.fabric.name, +r.usable.toFixed(1), s, m.ratio[k], r.fabric.rotate, r.fabric.shrinkL, r.fabric.shrinkW, r.fabric.gap, r.fabric.sizeMap, +m.len.toFixed(3)])));
+  download(new Blob(['\ufeff' + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n')], { type: 'text/csv' }), safe(`KhaiSoDo_${cur.code}.csv`));
+}
+function template() {
+  if (!window.XLSX) return toast('Chưa tải được thư viện Excel (cần mạng).', true);
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([['MÀU VẢI'], ['MÀU 1', 'CỠ', 'XS', 'S', 'M', 'L', 'XL', 'VẢI CHÍNH'], ['SẢN LƯỢNG', '', 16, 507, 1249, 2321, 2089], [], ['MÀU 2', 'CỠ', '1X', '2X', '3X', '4X'], ['SẢN LƯỢNG', '', 509, 3229, 2102, 86]]);
+  ws['!merges'] = [{ s: { r: 1, c: 7 }, e: { r: 5, c: 7 } }];
+  XLSX.utils.book_append_sheet(wb, ws, 'SanLuong');
+  const ex = ['CHÍNH', 'LÓT', 'MEX'].map(n => { const f = newFabric(n); return FAB_COLS.map(([k]) => k === 'byColor' ? (f[k] ? 'C' : 'K') : f[k]); });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([FAB_COLS.map(c => c[1]), ...ex]), 'Vai');
+  XLSX.writeFile(wb, 'Mau_SanLuong.xlsx');
+}
+// ---------- SAO LƯU ----------
+const toB64 = blob => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
+async function backup() {
+  const files = [];
+  for (const f of await DB.all('files')) files.push({ id: f.id, styleId: f.styleId, name: f.name, data: await toB64(f.blob) });
+  download(new Blob([JSON.stringify({ app: 'sodo_dinhmuc', v: 1, styles, files })], { type: 'application/json' }), `SaoLuu_SoDo_${new Date().toISOString().slice(0, 10)}.json`);
+}
+async function restore(file) {
+  try {
+    const d = JSON.parse(await file.text());
+    if (d.app !== 'sodo_dinhmuc') throw new Error('Không phải file sao lưu của app này.');
+    const dup = d.styles.filter(s => styles.some(x => x.id === s.id)).length;
+    if (dup && !confirm(`${dup} mã hàng đã có sẽ bị ghi đè bằng bản trong file sao lưu. Tiếp tục?`)) return;
+    for (const s of d.styles) await DB.put('styles', s);
+    for (const f of d.files) await DB.put('files', { id: f.id, styleId: f.styleId, name: f.name, blob: await (await fetch(f.data)).blob() });
+    styles = await DB.all('styles'); cur = null; refresh(); toast(`Đã khôi phục ${d.styles.length} mã hàng.`);
+  } catch (e) { toast(e.message, true); }
+}
+// ---------- TẠO / SỬA ----------
+async function removeStyle(s) {
+  for (const f of s.files) await DB.del('files', f.id);
+  await DB.del('styles', s.id); await DB.del('meta', 'style:' + s.id);
+  styles = styles.filter(x => x !== s); if (cur === s) cur = null;
+}
+// "327214 - 327215", "327214 & 327215", "327214 + 327215 - R3" là cùng một mã
+const codeKey = c => (String(c).match(/\d{4,}/g) || []).sort().join('+') || bare(c).replace(/[^A-Z0-9]/g, '');
+let editing = null;
+function openDlg(s) {
+  editing = s;
+  $('#dlgTitle').textContent = s ? 'Sửa mã hàng' : 'Mã hàng mới';
+  $('#d_year').value = s?.year || +filt.year || 2027;
+  $('#d_month').value = s?.month || +filt.month || 1;
+  $('#d_cus').value = s?.customer || filt.customer || '';
+  $('#d_code').value = s?.code || '';
+  $('#d_desc').value = s?.desc || '';
+  $('#cuslist').innerHTML = [...new Set(styles.map(x => x.customer))].map(c => `<option value="${esc(c)}">`).join('');
+  $('#dlg').showModal();
+}
+async function submitDlg(e) {
+  e.preventDefault();
+  const d = { year: Math.round(num($('#d_year').value, 2027)), month: Math.min(12, Math.max(1, Math.round(num($('#d_month').value, 1)))), customer: $('#d_cus').value.trim().toUpperCase(), code: $('#d_code').value.trim().toUpperCase(), desc: $('#d_desc').value.trim() };
+  if (!d.customer || !d.code) return toast('Nhập khách hàng và mã hàng.', true);
+  if (styles.some(s => s !== editing && s.year === d.year && s.month === d.month && s.customer === d.customer && s.code === d.code)) return toast('Mã hàng này đã có trong tháng.', true);
+  const same = styles.find(s => s !== editing && s.year === d.year && s.month === d.month && s.customer === d.customer && codeKey(s.code) === codeKey(d.code));
+  if (same && !confirm(`Đã có mã "${same.code}" giống mã này. Vẫn tạo thêm?`)) return;
+  if (editing) Object.assign(editing, d); else { cur = { id: uid(), ...d, sizes: ['S', 'M', 'L', 'XL'], colors: [], fabrics: [newFabric('CHÍNH')], pieces: [], files: [], result: null }; styles.push(cur); tab = 'files'; }
+  $('#dlg').close(); await save(); refresh();
+}
+async function demo() {
+  const sizes = ['S', 'M', 'L', 'XL'];
+  cur = { id: uid(), year: 2027, month: 1, customer: 'KHÁCH DEMO', code: 'DEMO-JK01', desc: 'Dữ liệu minh hoạ (không phải mẫu thật)', sizes,
+    colors: [{ name: 'ĐEN', qty: [120, 240, 240, 120] }, { name: 'NAVY', qty: [60, 120, 120, 60] }], fabrics: ['CHÍNH', 'LÓT', 'MEX'].map(newFabric), pieces: [], files: [], result: null };
+  cur.fabrics[2].sizeMap = 'S>M, XL>L';
+  sizes.forEach((sz, k) => {
+    const g = k * 2;
+    const front = [[0, 0], [66 + g, 0], [66 + g, 18], [60 + g, 22 + g / 2], [46 + g, 28 + g / 2], [40 + g, 29 + g / 2], [0, 30 + g / 2]];
+    const back = [[0, 0], [68 + g, 0], [70 + g, 8], [68 + g, 16], [48 + g, 27 + g / 2], [0, 29 + g / 2]];
+    const sleeve = [[0, 8], [46 + g, 0], [58 + g, 12], [60 + g, 22], [58 + g, 32], [46 + g, 44 + g / 2], [0, 34]];
+    for (const [fab, list] of [['CHÍNH', [['Thân trước', front, 2], ['Thân sau', back, 2], ['Tay', sleeve, 2], ['Cổ', Engine.rect(44 + g, 9, 90), 2]]], ['LÓT', [['Lót thân trước', front, 2], ['Lót thân sau', back, 2], ['Lót tay', sleeve, 2]]], ['MEX', [['Mex cổ', Engine.rect(44 + g, 8, 90), 1], ['Mex nẹp', Engine.rect(62 + g, 6, 100), 2]]]])
+      for (const [name, poly, q] of list) cur.pieces.push({ id: uid(), src: 'demo', name, size: sz, fabric: fab, qty: q, pair: q === 2, poly });
+  });
+  styles.push(cur); await save(); tab = 'cut'; refresh();
+}
+// ---------- SỰ KIỆN ----------
+document.addEventListener('click', async e => {
+  const t = e.target.closest('button'); if (!t) return;
+  const d = t.dataset;
+  if (d.del) { const s = styles.find(x => x.id === d.del); if (s && confirm(`Xoá mã hàng ${s.code} (${s.customer}) và toàn bộ dữ liệu trong app? File trên ổ E không bị xoá.`)) { await removeStyle(s); refresh(); } return; }
+  if (d.open) { cur = styles.find(s => s.id === d.open); tab = 'files'; document.body.classList.remove('nav'); refresh(); const s = cur; await autoLoad(s); if (s.parser !== PARSER && s.files.length) { await reparse(s); await DB.put('styles', s); if (cur === s) refresh(); } return; }
+  if (d.tab) { tab = d.tab; return renderMain(); }
+  if (d.dl) { const f = await DB.get('files', d.dl); return f && download(f.blob, f.name); }
+  if (d.rmfile) {
+    const f = cur.files.find(x => x.id === d.rmfile);
+    if (!confirm(`Xoá file ${f.name}?` + (f.kind === 'Mẫu DXF' ? ' Các chi tiết đọc từ file này cũng bị xoá.' : ''))) return;
+    await DB.del('files', f.id); cur.files = cur.files.filter(x => x !== f);
+    if (f.kind === 'Mẫu DXF') { cur.pieces = cur.pieces.filter(p => p.src !== f.name); stale(); }
+  }
+  else if (d.rmcolor) { cur.colors.splice(+d.rmcolor, 1); stale(); }
+  else if (d.rmfab) { if (!confirm('Xoá loại vải này?')) return; cur.fabrics.splice(+d.rmfab, 1); cur.result = null; }
+  else if (d.rmpc) { const k = groupKey(cur.pieces[+d.rmpc]); cur.pieces = cur.pieces.filter(p => groupKey(p) !== k); stale(); }
+  else if (d.rot) { const k = groupKey(cur.pieces[+d.rot]); cur.pieces.filter(p => groupKey(p) === k).forEach(p => { const b = Engine.bbox(p.poly); p.poly = p.poly.map(([x, y]) => [b.h - (y - b.y0), x - b.x0]); }); stale(); }
+  else switch (d.act) {
+    case 'folder': return pickFolder();
+    case 'stylefolder': return pickStyleFolder();
+    case 'reparse': await reparse(cur); break;
+    case 'resync': return resync();
+    case 'new': return openDlg(null);
+    case 'edit': return openDlg(cur);
+    case 'demo': return demo();
+    case 'calc': return compute();
+    case 'xlsx': return exportXLSX();
+    case 'csv': return exportCSV();
+    case 'print': document.querySelectorAll('#pane details').forEach(x => x.open = true); return print();
+    case 'tpl': return template();
+    case 'backup': return backup();
+    case 'menu': return document.body.classList.toggle('nav');
+    case 'cancel': return $('#dlg').close();
+    case 'delstyle':
+      if (!confirm(`Xoá mã hàng ${cur.code} và toàn bộ file?`)) return;
+      await removeStyle(cur); return refresh();
+    case 'addcolor': cur.colors.push({ name: 'MÀU ' + (cur.colors.length + 1), qty: cur.sizes.map(() => 0) }); stale(); break;
+    case 'addfab': ensureFabric(cur, $('#newfab').value); stale(); break;
+    case 'paste': {
+      const rows = $('#paste').value.split('\n').map(l => l.split(/\t|;/).map(x => x.trim()));
+      const bl = parseBlocks(rows);
+      if (bl.length) { applyBlocks(cur, bl); stale(); break; }
+      const q = parseQtyRows(rows);
+      if (!q) return toast('Dòng đầu phải bắt đầu bằng "Màu".', true);
+      cur.sizes = q.sizes; cur.colors = q.colors; stale(); break;
+    }
+    case 'addpiece': {
+      const l = num($('#m_l').value), w = num($('#m_w').value);
+      if (l <= 0 || w <= 0) return toast('Nhập dài và rộng.', true);
+      ensureFabric(cur, $('#m_fab').value);
+      cur.pieces.push({ id: uid(), src: 'manual', name: $('#m_name').value || 'Chi tiết', size: $('#m_size').value.trim() || '*', fabric: $('#m_fab').value, qty: Math.max(1, Math.round(num($('#m_q').value, 1))), pair: false, poly: Engine.rect(l, w, num($('#m_f').value, 100)) });
+      stale(); break;
+    }
+    default: return;
+  }
+  await save(); refresh();
+});
+document.addEventListener('change', async e => {
+  const t = e.target, d = t.dataset;
+  if (t.id === 'fYear' || t.id === 'fMonth' || t.id === 'fCus') { filt[{ fYear: 'year', fMonth: 'month', fCus: 'customer' }[t.id]] = t.value; return renderTree(); }
+  if (t.id === 'dirinput') { const list = [...t.files].map(f => ({ parts: f.webkitRelativePath.split('/'), get: async () => f })); t.value = ''; if (list.length) await syncFolder(list); return; }
+  if (t.id === 'styledir') { const list = [...t.files].map(f => ({ parts: f.webkitRelativePath.split('/'), get: async () => f })); t.value = ''; if (cur && list.length) await loadStyle(cur, list); return; }
+  if (t.classList.contains('tabup')) { const list = [...t.files]; t.value = ''; return addFiles(list); }
+  if (t.id === 'restore') { if (t.files[0]) await restore(t.files[0]); t.value = ''; return; }
+  if (!cur) return;
+  if (t.id === 'verified') { cur.verified = t.checked; await save(); return renderMain(); }
+  if (t.id === 'sizes') {
+    const next = [...new Set(t.value.split(/[,;\s]+/).filter(Boolean))];
+    cur.colors.forEach(c => c.qty = next.map(s => c.qty[cur.sizes.indexOf(s)] || 0)); cur.sizes = next;
+  }
+  else if (d.cname) cur.colors[+d.cname].name = t.value;
+  else if (d.q) { const [c, i] = d.q.split(',').map(Number); cur.colors[c].qty[i] = Math.max(0, Math.round(num(t.value))); }
+  else if (d.fab) {
+    const [i, k] = d.fab.split(','), f = cur.fabrics[+i];
+    if (k === 'name') { const v = t.value.trim(); if (!v || cur.fabrics.some(x => x !== f && Engine.norm(x.name) === Engine.norm(v))) { toast('Tên loại vải trống hoặc trùng.', true); return renderMain(); } cur.pieces.forEach(p => { if (Engine.norm(p.fabric) === Engine.norm(f.name)) p.fabric = v; }); f.name = v; }
+    else if (k === 'byColor') f[k] = !!t.value;
+    else if (['rotate', 'sizeMap', 'note'].includes(k)) f[k] = t.value;
+    else {
+      let v = Math.max(0, num(t.value, f[k]));
+      if (k === 'maxPlies' || k === 'maxPer') v = Math.max(1, Math.round(v));
+      if (k === 'maxPer') v = Math.min(20, v);
+      if (k === 'shrinkL' || k === 'shrinkW') v = Math.min(30, v);
+      f[k] = v;
+    }
+  }
+  else if (d.pc) {
+    const [i, k] = d.pc.split(','), p = cur.pieces[+i];
+    const v = k === 'pair' ? t.checked : k === 'qty' ? Math.max(0, Math.round(num(t.value))) : t.value.trim(), key = groupKey(p);
+    cur.pieces.filter(x => groupKey(x) === key).forEach(x => { x[k] = v; x.edited = true; });
+  }
+  else return;
+  stale(); await save(); renderMain();
+});
+(async () => {
+  $('#search').oninput = e => { filt.q = e.target.value; renderTree(); };
+  $('#form').onsubmit = submitDlg;
+  if (!await DB.open()) toast('Trình duyệt không cho lưu dữ liệu: đóng trang là mất. Hãy chạy app qua web hoặc Chrome/Edge.', true);
+  styles = await DB.all('styles');
+  try { folderHandle = (await DB.get('meta', 'folder'))?.handle || null; } catch (e) { }
+  refresh();
+})();
+
+</script>
+<script>
+/* ĐỌC FOLDER TRÊN MÁY: …/Năm/Tháng/Khách hàng/Mã hàng/SDMN - DM/file — chỉ đọc, không sửa gì trong folder */
+const plain = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'D').toUpperCase().trim();
+const isData = n => /^SDMN?DM$/.test(plain(n).replace(/[^A-Z0-9]/g, ''));
+const tidy = (s, pre) => s.trim().toUpperCase().replace(new RegExp('^' + pre + '\\s*[-_:.]\\s*'), '');
+function parsePath(parts) { // parts: [folder gốc, ..., tên file]
+  let year = 0;
+  for (let i = 0; i < parts.length - 1; i++) {
+    const p = plain(parts[i]);
+    const y = /(?:^|\D)(20\d\d)$/.exec(p); // "2027", "NAM 2027", "MAU SX - 2027"
+    let month = 0, m = /^(?:THANG|MONTH|T)?[ ._-]*(0?[1-9]|1[0-2])(?:(?:[ ._-]+|[ ._-]*NAM[ ._-]*)(20\d\d))?$/.exec(p);
+    if (m) { month = +m[1]; if (m[2]) year = +m[2]; }
+    else if ((m = /^(20\d\d)[ ._-]+(?:THANG[ ._-]*|T)?(0?[1-9]|1[0-2])$/.exec(p))) { year = +m[1]; month = +m[2]; }
+    if (!month) { if (y) year = +y[1]; continue; }
+    if (parts.length - i < 4) return null; // cần đủ Khách hàng / Mã hàng / file
+    // chuẩn: …/Mã hàng/SDMN - DM/file. Nếu chính folder gốc tên SDMN - DM thì đọc mọi file trong mã hàng
+    const inData = parts.length - i > 4 && isData(parts[i + 3]), rootData = parts.slice(0, i).some(isData);
+    return { wanted: inData || rootData, year: year || 2027, month, customer: tidy(parts[i + 1], 'KH'), code: tidy(parts[i + 2], 'MH'),
+      base: parts.slice(0, i + 3).join('/'), rel: parts.slice(i + 3).join('/') };
+  }
+  return null;
+}
+async function walk(dir, prefix, out) {
+  for await (const h of dir.values()) {
+    if (h.kind === 'directory') await walk(h, [...prefix, h.name], out);
+    else out.push({ parts: [...prefix, h.name], get: () => h.getFile() });
+  }
+}
+async function syncFolder(entries) {
+  const busy = $('#busy'); busy.hidden = false; $('#busytitle').textContent = 'Đang đọc folder…';
+  const groups = new Map(), skipped = [], errors = [], noData = new Map();
+  for (const e of entries) {
+    const name = e.parts[e.parts.length - 1];
+    if (/^(~\$|\.)|^(thumbs\.db|desktop\.ini)$/i.test(name)) continue;
+    const i = parsePath(e.parts);
+    if (!i) { skipped.push(e.parts.join('/')); continue; }
+    const key = [i.year, i.month, i.customer, i.code].join('|');
+    if (!i.wanted) { noData.set(key, i.customer + ' / ' + i.code); continue; } // file ngoài SDMN - DM: không đụng tới
+    if (!groups.has(key)) groups.set(key, { info: i, files: [] });
+    groups.get(key).files.push({ ...e, rel: i.rel, name });
+  }
+  let added = 0, changed = 0, removed = 0;
+  try {
+    for (const { info, files } of groups.values()) {
+      $('#busytext').textContent = `${info.customer} / ${info.code}`;
+      const near = styles.filter(x => x.year === info.year && x.month === info.month && tidy(x.customer, 'KH') === info.customer);
+      let s = near.find(x => tidy(x.code, 'MH') === info.code) || near.find(x => codeKey(x.code) === codeKey(info.code));
+      if (!s) { s = { id: uid(), year: info.year, month: info.month, customer: info.customer, code: info.code, desc: '', sizes: [], colors: [], fabrics: [newFabric('CHÍNH')], pieces: [], files: [], result: null }; styles.push(s); added++; }
+      const r = await importInto(s, files, info.base, errors);
+      const touched = r.touched; removed += r.removed;
+      if (touched) { changed++; if (s.result) s.result.stale = true; s.updated = Date.now(); await DB.put('styles', s); }
+      else if (!s.updated) { s.updated = Date.now(); await DB.put('styles', s); }
+    }
+  } catch (err) { errors.push(err.message || String(err)); }
+  busy.hidden = true; $('#busytitle').textContent = 'Đang tính tác nghiệp cắt…';
+  $('#toasts').innerHTML = '';
+  if (!groups.size) toast('Không thấy mã hàng nào. Folder cần theo dạng: Năm / Tháng / Khách hàng / Mã hàng / SDMN - DM / file.', true);
+  else toast(`Đã đọc ${groups.size} mã hàng: ${added} mã mới, ${changed} mã có thay đổi${removed ? `, bỏ ${removed} file không còn trong folder` : ''}.`);
+  const missing = [...noData].filter(([k]) => !groups.has(k)).map(([, v]) => v);
+  if (missing.length) toast(`${missing.length} mã hàng chưa có file trong folder "SDMN - DM": ${missing.slice(0, 4).join(', ')}`, true);
+  if (errors.length) toast(`${errors.length} file lỗi: ${errors.slice(0, 4).join(' | ')}`, true);
+  if (skipped.length) toast(`Bỏ qua ${skipped.length} file đặt sai cấp folder, ví dụ: ${skipped[0]}`, true);
+  refresh();
+}
+let folderHandle = null;
+async function readHandle(h) {
+  const out = [];
+  try { await walk(h, [h.name], out); } catch (e) { return toast('Không đọc được folder. Kiểm tra ổ E rồi chọn lại folder.', true); }
+  await syncFolder(out);
+}
+async function pickFolder() {
+  if (!window.showDirectoryPicker) return $('#dirinput').click();
+  let h;
+  try { h = await window.showDirectoryPicker({ id: 'sodo', mode: 'read' }); }
+  catch (e) { if (e.name !== 'AbortError') $('#dirinput').click(); return; }
+  folderHandle = h;
+  try { await DB.put('meta', { id: 'folder', handle: h }); } catch (e) { }
+  await readHandle(h);
+}
+async function resync() {
+  if (!folderHandle) return pickFolder();
+  if (folderHandle.queryPermission && await folderHandle.queryPermission({ mode: 'read' }) !== 'granted' && await folderHandle.requestPermission({ mode: 'read' }) !== 'granted') return toast('Bạn chưa cho phép đọc folder.', true);
+  await readHandle(folderHandle);
+}
+
+// ----- nhập các file của 1 mã hàng -----
+async function importInto(s, files, base, errors) {
+      // nếu có file đặt tên "sản lượng…" / "SL…" thì chỉ lấy sản lượng từ các file đó
+      const named = n => /SAN[ _-]*LUONG|^SL(?![A-Z])/.test(plain(n));
+      const hasNamed = files.some(f => named(f.name) && /\.(xlsx|xls|csv)$/i.test(f.name));
+      let touched = false, removed = 0;
+      const present = new Set(files.map(f => f.rel));
+      for (const old of s.files.filter(f => f.rel && f.base === base && !present.has(f.rel))) {
+        await DB.del('files', old.id); s.files = s.files.filter(f => f !== old);
+        s.pieces = s.pieces.filter(p => p.src !== old.rel); touched = true; removed++;
+      }
+      // file cùng tên đã tải tay trước đó: thay bằng bản trong folder
+      for (const m of s.files.filter(x => !x.rel && files.some(f => f.name === x.name))) {
+        await DB.del('files', m.id); s.files = s.files.filter(x => x !== m); s.pieces = s.pieces.filter(p => p.src !== m.name); touched = true;
+      }
+      files.sort((a, b) => a.rel.localeCompare(b.rel));
+      for (const f of files) {
+        try {
+          const file = await f.get(), old = s.files.find(x => x.rel === f.rel);
+          if (old && old.size === file.size && old.mtime === file.lastModified && (!/\.(xlsx|xls|csv)$/i.test(f.name) || s.parser === PARSER)) continue;
+          const ext = f.name.split('.').pop().toLowerCase();
+          let kind = 'Tài liệu';
+          if (ext === 'dxf') kind = 'Mẫu DXF';
+          else if (ext === 'mdl') kind = 'Mẫu Lectra MDL';
+          else if (ext === 'rul') kind = 'Bảng nhảy cỡ RUL';
+          else if (['xlsx', 'xls', 'csv'].includes(ext) && (!hasNamed || named(f.name))) {
+            kind = await importQty(s, file) ? 'Sản lượng' : 'Tài liệu';
+            if (kind === 'Tài liệu' && named(f.name)) errors.push(`${f.name}: chưa nhận ra bảng sản lượng (cần một dòng tiêu đề bắt đầu bằng "Màu")`);
+          }
+          if (old) { await DB.del('files', old.id); s.files = s.files.filter(x => x !== old); }
+          const id = uid();
+          await DB.put('files', { id, styleId: s.id, name: f.name, blob: file });
+          s.files.push({ id, name: f.name, rel: f.rel, base: base, size: file.size, mtime: file.lastModified, kind });
+          touched = true;
+        } catch (err) { errors.push(`${s.code}/${f.rel}: ${err.message || err}`); }
+      }
+  if (s.files.some(f => /\.dxf$/i.test(f.name)) && (touched || s.parser !== PARSER)) { await reparse(s); touched = true; }
+  s.parser = PARSER;
+  return { touched, removed };
+}
+// ----- folder riêng của mã đang chọn -----
+const styleHandles = new Map();
+async function loadStyle(s, entries, quiet) {
+  const dataAt = e => e.parts.findIndex((p, i) => i < e.parts.length - 1 && isData(p));
+  const has = entries.some(e => dataAt(e) >= 0);
+  if (has) entries = entries.filter(e => dataAt(e) >= 0);
+  if (new Set(entries.map(e => has ? e.parts.slice(0, dataAt(e) + 1).join('/') : e.parts[0])).size > 1) return toast('Folder này có nhiều mã hàng. Hãy chọn đúng folder của một mã (hoặc folder SDMN - DM bên trong).', true);
+  const files = entries.map(e => ({ ...e, name: e.parts[e.parts.length - 1], rel: e.parts.slice(has ? dataAt(e) : 1).join('/') }))
+    .filter(f => !/^(~\$|\.)|^(thumbs\.db|desktop\.ini)$/i.test(f.name));
+  if (!files.length) return quiet || toast('Folder không có file nào.', true);
+  const errors = [], r = await importInto(s, files, 'style:' + s.id, errors);
+  if (r.touched) { if (s.result) s.result.stale = true; s.updated = Date.now(); await DB.put('styles', s); }
+  if (errors.length) toast(errors.slice(0, 4).join(' | '), true);
+  if (!quiet || r.touched) toast(`Đã đọc folder: ${s.pieces.length} chi tiết rập, ${s.colors.length} màu, ${s.fabrics.length} loại vải.`);
+  if (cur === s) refresh();
+}
+async function allowed(h) {
+  return !h.queryPermission || await h.queryPermission({ mode: 'read' }) === 'granted' || await h.requestPermission({ mode: 'read' }) === 'granted';
+}
+async function listDir(h) { const out = []; await walk(h, [h.name], out); return out; }
+async function pickStyleFolder() {
+  const s = cur;
+  if (!window.showDirectoryPicker) return $('#styledir').click();
+  let h;
+  try { h = await window.showDirectoryPicker({ id: 'sodoma', mode: 'read' }); }
+  catch (e) { if (e.name !== 'AbortError') $('#styledir').click(); return; }
+  styleHandles.set(s.id, h);
+  try { await DB.put('meta', { id: 'style:' + s.id, handle: h }); } catch (e) { }
+  try { await loadStyle(s, await listDir(h)); } catch (e) { toast('Không đọc được folder: ' + e.message, true); }
+}
+async function autoLoad(s) { // gọi khi bấm chọn mã hàng
+  try {
+    const own = styleHandles.get(s.id) || (await DB.get('meta', 'style:' + s.id))?.handle;
+    if (own) { if (await allowed(own)) await loadStyle(s, await listDir(own), true); return; }
+    if (!folderHandle || !await allowed(folderHandle)) return;
+    const mine = (await listDir(folderHandle)).filter(e => {
+      const i = parsePath(e.parts);
+      return i && i.wanted && i.year === s.year && i.month === s.month && i.customer === tidy(s.customer, 'KH') && codeKey(i.code) === codeKey(s.code);
+    });
+    if (mine.length) {
+      const errors = [], r = await importInto(s, mine.map(e => ({ ...e, name: e.parts[e.parts.length - 1], rel: parsePath(e.parts).rel })), parsePath(mine[0].parts).base, errors);
+      if (r.touched) { if (s.result) s.result.stale = true; await DB.put('styles', s); if (cur === s) refresh(); }
+      if (errors.length) toast(errors.slice(0, 4).join(' | '), true);
+    }
+  } catch (e) { toast('Không tự đọc được folder trên ổ E. Bấm "Lấy từ folder ổ E" để chọn lại.', true); }
+}
+
+</script>
+</body></html>
