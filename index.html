@@ -754,6 +754,7 @@ function renderMain() {
   <div class="row"><button class="btn" data-act="edit">Sửa</button><button class="btn danger" data-act="delstyle">Xoá</button></div></header>
   <nav class="tabs">${TABS.map(([k, t]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${t}</button>`).join('')}</nav><section id="pane"></section>`;
   ({ files: paneFiles, qty: paneQty, fab: paneFab, pat: panePat, cut: paneCut, dm: paneDM, tk: paneTK, kr: paneKR })[tab]($('#pane'));
+  if (typeof autoFill === 'function') { if (tab === 'files') $('#pane').insertAdjacentHTML('afterbegin', checkCard()); autoFill(cur); }
 }
 const srcBar = label => `<div class="row"><button class="btn pri" data-act="stylefolder">📁 Lấy từ folder ổ E</button><label class="btn">${label}<input type="file" class="tabup" multiple hidden></label></div>`;
 function paneFiles(P) {
@@ -787,7 +788,7 @@ async function addFiles(files) {
       else if (ext === 'mdl') kind = 'Mẫu Lectra MDL';
       else if (ext === 'rul') kind = 'Bảng nhảy cỡ RUL';
       else if (['xlsx', 'xls', 'csv'].includes(ext)) {
-        kind = await importQty(style, f) ? 'Sản lượng' : 'Tài liệu';
+        kind = typeof isSpec === 'function' && await isSpec(f) ? 'Thông số' : await importQty(style, f) ? 'Sản lượng' : 'Tài liệu';
         if (kind === 'Tài liệu') toast(`${f.name}: chưa nhận ra bảng sản lượng hoặc bảng vải (cần dòng tiêu đề bắt đầu bằng "Màu" hoặc "Loại vải").`, true);
       }
       const id = uid();
@@ -834,7 +835,7 @@ function migrate(s) { // đổi tên cũ CHÍNH/LÓT/MEX… sang mã 1/VL/M…
   s.pieces.forEach(p => p.fabric = fabList(p.fabric).join(', '));
 }
 function ensureFabric(s, name) { if (!s.fabrics.some(f => Engine.norm(f.name) === Engine.norm(name))) s.fabrics.push(newFabric(name)); }
-const PARSER = 8;
+const PARSER = 9;
 const stem = n => n.split('/').pop().replace(/\.[^.]+$/, '').trim().toLowerCase();
 async function reparse(s, unit) { // đọc lại mọi DXF (kèm RUL cùng tên) từ file đã lưu
   const ruls = s.files.filter(f => /\.rul$/i.test(f.name)), dxfs = s.files.filter(f => /\.dxf$/i.test(f.name));
@@ -1670,6 +1671,35 @@ function sheetKhop(wb,D,no){ // đúng bố cục sheet mẫu 4_Khop_duong_may
     else if(y)pair([L+' - 1',L+' - 2'],x,y,'Lệch')
     else add(/dải/.test(L)?x[0]:L,x[0],x[1],/dải/.test(L)?'Chiều dài dải':'')}
   if(!cur.seams?.[pick])w.addRow(['Cặp ghép tự động theo tên và hình chi tiết, cần đối chiếu trên Modaris.']).font={name:'Arial',size:8,italic:true}}
+// ---------- TỰ LẤY DỮ LIỆU & KIỂM TRA CHÉO ----------
+async function isSpec(file){if(!window.XLSX||!/\.xlsx?$/i.test(file.name))return false;
+  const wb=XLSX.read(await file.arrayBuffer());return wb.SheetNames.some(n=>XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:''}).some(r=>r.some(v=>/point of measure/i.test(v))))}
+let autoBusy=false;
+async function autoFill(s){ // tự đọc file thông số đã nằm trong Tài liệu
+  const xl=s.files.filter(f=>/\.xlsx?$/i.test(f.name)),sig=xl.map(f=>f.id).join();
+  if(autoBusy||!window.XLSX||s.autoSig===sig)return;autoBusy=true;
+  for(const f of xl){try{const rec=await DB.get('files',f.id),file=new File([rec.blob],f.name);
+    if(await isSpec(file)&&cur===s){await readSpec(file);f.kind='Thông số'}}catch(e){console.error(e);toast(`${f.name}: ${e.message}`,true)}}
+  s.autoSig=sig;autoBusy=false;if(cur===s){fillInfo(s);await save();refresh()}}
+function fillInfo(s){const d=s.files.filter(f=>/\.dxf$/i.test(f.name)),sizes=[...new Set(s.pieces.map(p=>p.size).filter(z=>z!=='*'))],I=s.info||={};
+  const put=(k,v)=>{if(v&&!I[k])I[k]=v};put('Cỡ gốc',[...new Set(d.map(f=>f.sample).filter(Boolean))].join(' / '));put('Dải cỡ cần nhảy',sizes.join(' '));
+  if(s.specs)put('Đơn vị bảng thông số',Object.values(s.specs).some(x=>x.cm)?'cm':'inch');
+  if(s.pieces.some(p=>p.graded))put('Rập khách đã nhảy size','Có (file RUL)');put('Ngày / Người làm',new Date().toLocaleDateString('vi-VN'))}
+function checkList(){const s=cur,out=[],add=(ok,name,text)=>out.push([ok,name,text]);
+  const dxf=s.files.filter(f=>/\.dxf$/i.test(f.name)),rul=s.files.filter(f=>/\.rul$/i.test(f.name)),total=s.colors.reduce((a,c)=>a+c.qty.reduce((x,y)=>x+y,0),0);
+  add(total>0,'Sản lượng',total?`${fmt(total,0)} SP, cỡ ${s.sizes.join(' ')}`:'Chưa đọc được sản lượng');
+  add(dxf.length>0,'Mẫu rập',dxf.length?`${dxf.length} file DXF, ${s.pieces.length} chi tiết-cỡ`:'Chưa có DXF');
+  for(const f of dxf){const no=(f.name.match(/\d{6}/)||[''])[0],mine=s.pieces.filter(p=>p.src===(f.rel||f.name)),z=[...new Set(mine.map(p=>p.size))],S=(s.specs||{})[no];
+    if(!rul.some(r=>stem(r.name)===stem(f.name)))add(false,no||f.name,'Thiếu file RUL cùng tên');
+    if(f.err)add(false,no||f.name,f.err);
+    if(!S)add(false,'Thông số '+no,'Chưa có bảng thông số cho mã này');
+    else{const miss=S.sizes.filter(x=>!z.includes(x));add(!miss.length,'Thông số '+no,miss.length?'Rập thiếu cỡ '+miss.join(' '):`Khớp dải cỡ với rập (${S.sizes.join(' ')})`)}}
+  const have=new Set(s.pieces.map(p=>p.size)),lack=s.sizes.filter((z,i)=>s.colors.some(c=>c.qty[i]>0)&&!have.has(z.toUpperCase())&&!have.has('*'));
+  if(total&&dxf.length)add(!lack.length,'Sản lượng ↔ rập',lack.length?'Có sản lượng nhưng thiếu rập cỡ '+lack.join(' '):'Đủ rập cho mọi cỡ có sản lượng');
+  const nf=[...new Set(s.pieces.filter(p=>!p.fabric).map(p=>p.name))];add(!nf.length,'Nguyên liệu',nf.length?'Chưa khai: '+nf.join(', '):'Mọi chi tiết đã có nguyên liệu');
+  if(s.fabrics.length)add(null,'Khổ vải',s.fabrics.map(f=>`${f.name}: ${f.width} cm`).join(' · ')+'. Tài liệu không ghi, hãy đối chiếu ở tab Loại vải');
+  return out}
+function checkCard(){return `<div class="card"><h3>Tự kiểm tra dữ liệu</h3><table>${checkList().map(([ok,n,t])=>`<tr><td>${ok==null?'⚠️':ok?'✅':'❌'} ${esc(n)}</td><td>${esc(t)}</td></tr>`).join('')}</table></div>`}
 // ---------- KIỂM RẬP ----------
 const INFO=['Loại sản phẩm','Cỡ gốc','Dải cỡ cần nhảy','Đơn vị bảng thông số','Rập khách đã nhảy size','Phần mềm mở rập','Ngày / Người làm'];
 function selfCross(p){const s=(a,b,c)=>Math.sign((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])),N=p.length;
