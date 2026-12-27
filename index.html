@@ -357,33 +357,38 @@ const Engine = (() => {
     const b = bbox(poly), n = Math.max(1, Math.ceil(b.w / res - 1e-6));
     const lo = new Array(n).fill(Infinity), hi = new Array(n).fill(-Infinity), seg = [];
     for (let c = 0; c < n; c++) {
-      const xa = c * res, xb = Math.min(b.w, (c + 1) * res), ys = [];
-      const add = y => { if (y < lo[c]) lo[c] = y; if (y > hi[c]) hi[c] = y; };
+      const xa = c * res, xb = Math.min(b.w, (c + 1) * res), iv = [], cross = [], xm = xa + 1e-7;
       for (let i = 0; i < poly.length; i++) {
         const [x1, y1] = poly[i], [x2, y2] = poly[(i + 1) % poly.length];
         const mn = Math.min(x1, x2), mx = Math.max(x1, x2);
-        if (mx >= xa && mn <= xb) {
-          if (x1 === x2) { ys.push(y1, y2); }
-          else for (const x of [Math.max(xa, mn), Math.min(xb, mx)]) ys.push(y1 + (y2 - y1) * (x - x1) / (x2 - x1));
+        if (mx < xa || mn > xb) continue;
+        if (x1 === x2) iv.push([Math.min(y1, y2), Math.max(y1, y2)]);
+        else {
+          const at = x => y1 + (y2 - y1) * (x - x1) / (x2 - x1), p = at(Math.max(xa, mn)), q = at(Math.min(xb, mx));
+          iv.push([Math.min(p, q), Math.max(p, q)]);
+          if ((x1 > xm) !== (x2 > xm)) cross.push(at(xm));
         }
       }
-      ys.forEach(add);
-      // lấy trọn khoảng thấp nhất – cao nhất trong cột: không bao giờ chồng chi tiết
-      seg.push([[Math.floor(lo[c] / res + 1e-6), Math.max(Math.floor(lo[c] / res + 1e-6), Math.ceil(hi[c] / res - 1e-6) - 1)]]);
+      cross.sort((p, q) => p - q);
+      for (let i = 0; i + 1 < cross.length; i += 2) iv.push([cross[i], cross[i + 1]]);
+      const cells = iv.map(([p, q]) => { const u = Math.max(0, Math.floor(p / res + 1e-6)); return [u, Math.max(u, Math.ceil(q / res - 1e-6) - 1)]; }).sort((p, q) => p[0] - q[0]);
+      const out = [];
+      for (const [u, v] of cells) { const l = out[out.length - 1]; if (l && u <= l[1] + 1) l[1] = Math.max(l[1], v); else out.push([u, v]); }
+      seg.push(out);
     }
     // nở thêm khe hở giữa các chi tiết
     const g = Math.ceil((gap || 0) / res - 1e-6);
     let h = 0; for (const s of seg) for (const [, z] of s) h = Math.max(h, z + 1);
     return { seg, w: n, h, g };
   }
-  function nest(items, width, res, gap) {
+  function nest(items, width, res, gap, opt = {}) {
     // items: [{poly (đã xoay sẵn theo từng hướng) orients:[poly], area, key, label}]
     const H = Math.floor(width / res + 1e-6);
     const cols = [], last = [];
     const ensure = n => { while (cols.length < n) { cols.push(new Uint8Array(H)); last.push(new Int32Array(H).fill(-1)); } };
-    const cache = new Map(), memo = new Map(), placed = [];
+    const cache = opt.cache || new Map(), memo = new Map(), placed = [];
     let used = 0, areaSum = 0;
-    const order = items.slice().sort((a, b) => b.area - a.area || (a.key < b.key ? -1 : 1));
+    const order = opt.order || items.slice().sort((a, b) => b.area - a.area || (a.key < b.key ? -1 : 1));
     for (const it of order) {
       let rs = cache.get(it.key);
       if (!rs) { rs = it.orients.map(p => ({ p, r: raster(p, res, gap) })); cache.set(it.key, rs); }
@@ -394,7 +399,7 @@ const Engine = (() => {
         const g = r.g;
         let found = null;
         for (let x = memo.get(it.key + '#' + o) || 0; !found; x++) {
-          if (best && x + r.w > best.end) break;
+          if (best && (opt.left ? x > best.x : x + r.w > best.end)) break;
           ensure(x + r.w + g);
           let y = 0;
           search: while (y + r.h <= H) {
@@ -411,7 +416,8 @@ const Engine = (() => {
         if (found) {
           memo.set(it.key + '#' + o, found.x);
           const end = found.x + r.w;
-          if (!best || end < best.end || (end === best.end && found.y < best.y)) best = { ...found, end, o };
+          const better = !best || (opt.left ? found.x < best.x || (found.x === best.x && (found.y < best.y || (found.y === best.y && end < best.end))) : end < best.end || (end === best.end && found.y < best.y));
+          if (better) best = { ...found, end, o };
         }
       }
       if (!best) return { error: `Chi tiết "${it.label}" rộng hơn khổ cắt ${width.toFixed(1)} cm` };
@@ -428,6 +434,32 @@ const Engine = (() => {
       areaSum += it.area;
     }
     return { length: used, placed, area: areaSum, eff: used ? areaSum / (used * width) : 0 };
+  }
+
+  // thử nhiều thứ tự xếp trong thời gian cho phép, giữ sơ đồ ngắn nhất
+  async function optimize(items, width, res, gap, seconds, tick) {
+    const cache = new Map(), t0 = Date.now(), side = p => bbox(p.orients[0]);
+    let best = null, bo = null, left = false, n = 0;
+    const run = (order, l) => {
+      const r = nest(items, width, res, gap, { order, left: l, cache }); n++;
+      if (!r.error && (!best || r.length <= best.length)) { best = r; bo = order; left = l; }
+      return r;
+    };
+    for (const key of [p => p.area, p => side(p).w, p => side(p).h, p => side(p).w * side(p).h])
+      for (const l of [false, true]) {
+        const r = run(items.slice().sort((a, b) => key(b) - key(a)), l);
+        if (r.error) return r;
+        await new Promise(z => setTimeout(z, 0));
+      }
+    let seed = 7; const rnd = m => (seed = (seed * 48271) % 2147483647) % m;
+    while (Date.now() - t0 < seconds * 1000 && items.length > 2) {
+      const o = bo.slice();
+      for (let k = rnd(3); k >= 0; k--) { const [x] = o.splice(rnd(o.length), 1); o.splice(rnd(o.length + 1), 0, x); }
+      run(o, rnd(10) ? left : !left);
+      tick && tick(best, n);
+      await new Promise(z => setTimeout(z, 0));
+    }
+    return best;
   }
 
   // ---------- TÁC NGHIỆP CẮT ----------
@@ -497,7 +529,7 @@ const Engine = (() => {
     });
     return sizes.map(s => m[norm(s)] || norm(s));
   }
-  async function computeFabric(f, pieces, sizes, colors, progress) {
+  async function computeFabric(f, pieces, sizes, colors, progress, seconds = 0) {
     const mine = pieces.filter(p => String(p.fabric).split(/[,+;]/).some(x => norm(x) === norm(f.name)) && p.qty > 0);
     if (!mine.length) return { fabric: f, error: 'Chưa gán chi tiết nào cho loại vải này.' };
     const usable = f.width - 2 * f.edge, sx = 1 / (1 - f.shrinkL / 100), sy = 1 / (1 - f.shrinkW / 100);
@@ -578,6 +610,14 @@ const Engine = (() => {
     }
     const best = options.sort((a, b) => b.fits - a.fits || a.cost - b.cost)[0];
     best.rows.sort((a, b) => b.total - a.total);
+    if (seconds > 0) for (const [i, row] of best.rows.entries()) { // giác kỹ lại các sơ đồ được chọn
+      const items = []; row.ratio.forEach((r, k) => { for (let j = 0; j < r; j++) items.push(...bySize[k]); });
+      const nk = await optimize(items, usable, Math.max(0.25, usable / 600), f.gap, seconds, (b, n) => progress && progress(`${f.name}: sơ đồ ${i + 1}/${best.rows.length} · thử ${n} cách · hiệu suất ${(b.eff * 100).toFixed(1)}%`));
+      if (!nk.error && nk.length / 100 < row.len) {
+        row.len = nk.length / 100; row.eff = nk.eff; row.placed = nk.placed;
+        const m = row.total * (row.len + f.endLoss / 100) * (1 + f.waste / 100); best.fabricM += m - row.meters; row.meters = m;
+      }
+    }
     const colorM = rowNames.map((_, c) => sum(best.rows.map(r => r.plies[c] * (r.len + f.endLoss / 100) * (1 + f.waste / 100))));
     const colorQty = qty.map((r, c) => sum(r));
     const cut = qty.map((_, c) => G.map((_, s) => sum(best.rows.map(r => r.plies[c] * r.ratio[s]))));
@@ -591,7 +631,7 @@ const Engine = (() => {
   }
   const ratioText = (r, sizes) => r.map((k, i) => k ? `${sizes[i]}×${k}` : '').filter(Boolean).join(' ');
 
-  return { parseDXF, parseRUL, polyArea, bbox, rect, nest, planCut, computeFabric, ratioText, norm };
+  return { optimize, parseDXF, parseRUL, polyArea, bbox, rect, nest, planCut, computeFabric, ratioText, norm };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;
 
@@ -982,7 +1022,7 @@ async function compute(only) {
   const busy = $('#busy'); busy.hidden = false;
   try {
     const out = [];
-    for (const f of s.fabrics.filter(f => !only || f.name === only)) out.push(await Engine.computeFabric(f, s.pieces, s.sizes, s.colors, m => $('#busytext').textContent = m));
+    for (const f of s.fabrics.filter(f => !only || f.name === only)) out.push(await Engine.computeFabric(f, s.pieces, s.sizes, s.colors, m => $('#busytext').textContent = m, s.optSec ?? 20));
     const keep = only && s.result ? s.result.fabrics.filter(r => r.fabric.name !== only).map(r => ({ ...r, old: r.old || !!s.result.stale })) : [];
     const order = r => s.fabrics.findIndex(f => f.name === r.fabric.name);
     s.result = { at: Date.now(), fabrics: keep.concat(out).filter(r => order(r) >= 0).sort((a, b) => order(a) - order(b)), stale: false };
@@ -1001,7 +1041,8 @@ function markerSVG(m, width) {
 }
 function limitBox() {
   const pick = (i, k, list, unit) => `<select data-fab="${i},${k}" aria-label="Chọn nhanh"><option value="">Chọn nhanh</option>${list.map(v => `<option value="${v}">${v} ${unit}</option>`).join('')}</select>`;
-  return `<div class="card"><h3>Giới hạn sơ đồ</h3><p class="muted">Chọn nhanh hoặc nhập tay, rồi bấm Tính.</p><div class="scroll"><table><tr><th>Nguyên liệu</th><th>Dài SĐ tối đa (m)</th><th>SP tối đa/sơ đồ</th><th></th></tr>
+  return `<div class="card"><h3>Giới hạn sơ đồ</h3><p class="muted">Chọn nhanh hoặc nhập tay, rồi bấm Tính.</p>
+  <div class="row"><label>Giây tối ưu cho mỗi sơ đồ <input class="q" id="optsec" inputmode="numeric" value="${cur.optSec ?? 20}"></label><span class="muted">Nhập lâu hơn (60–300) thì app thử được nhiều cách xếp hơn.</span></div><div class="scroll"><table><tr><th>Nguyên liệu</th><th>Dài SĐ tối đa (m)</th><th>SP tối đa/sơ đồ</th><th></th></tr>
   ${cur.fabrics.map((f, i) => `<tr><td>${esc(fabTitle(f.name))}</td><td><input class="q" inputmode="decimal" data-fab="${i},maxLen" value="${f.maxLen}"> ${pick(i, 'maxLen', [4, 6, 8, 10, 12, 15], 'm')}</td><td><input class="q" inputmode="numeric" data-fab="${i},maxPer" value="${f.maxPer}"> ${pick(i, 'maxPer', [4, 6, 8, 10, 12, 16], 'SP')}</td><td><button class="btn sm pri" data-run="${i}">Chạy SĐ ${esc(f.name)}</button></td></tr>`).join('')}</table></div></div>`;
 }
 function calcBar() {
@@ -1210,6 +1251,7 @@ document.addEventListener('change', async e => {
   if (t.classList.contains('tabup')) { const list = [...t.files]; t.value = ''; return addFiles(list); }
   if (t.id === 'restore') { if (t.files[0]) await restore(t.files[0]); t.value = ''; return; }
   if (!cur) return;
+  if (t.id === 'optsec') { cur.optSec = Math.min(600, Math.max(0, num(t.value, 20))); return save(); }
   if (t.id === 'verified') { cur.verified = t.checked; await save(); return renderMain(); }
   if (t.id === 'sizes') {
     const next = [...new Set(t.value.split(/[,;\s]+/).filter(Boolean))];
