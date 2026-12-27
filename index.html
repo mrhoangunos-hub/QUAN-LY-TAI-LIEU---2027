@@ -1376,6 +1376,7 @@ document.addEventListener('change', async e => {
 <script>
 /* ĐỌC FOLDER TRÊN MÁY: …/Năm/Tháng/Khách hàng/Mã hàng/SDMN - DM/file — chỉ đọc, không sửa gì trong folder */
 const plain = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'D').toUpperCase().trim();
+const isDoc = n => /\.PDF$|(THONG[ _-]*SO|SPEC).*\.XLSX?$/.test(plain(n));
 const isData = n => /^SDMN?DM$/.test(plain(n).replace(/[^A-Z0-9]/g, ''));
 const tidy = (s, pre) => s.trim().toUpperCase().replace(new RegExp('^' + pre + '\\s*[-_:.]\\s*'), '');
 function parsePath(parts) { // parts: [folder gốc, ..., tên file]
@@ -1410,7 +1411,7 @@ async function syncFolder(entries) {
     const i = parsePath(e.parts);
     if (!i) { skipped.push(e.parts.join('/')); continue; }
     const key = [i.year, i.month, i.customer, i.code].join('|');
-    if (!i.wanted) { noData.set(key, i.customer + ' / ' + i.code); continue; } // file ngoài SDMN - DM: không đụng tới
+    if (!i.wanted && !isDoc(name)) { noData.set(key, i.customer + ' / ' + i.code); continue; } // file ngoài SDMN - DM: không đụng tới
     if (!groups.has(key)) groups.set(key, { info: i, files: [] });
     groups.get(key).files.push({ ...e, rel: i.rel, name });
   }
@@ -1503,9 +1504,10 @@ const styleHandles = new Map();
 async function loadStyle(s, entries, quiet) {
   const dataAt = e => e.parts.findIndex((p, i) => i < e.parts.length - 1 && isData(p));
   const has = entries.some(e => dataAt(e) >= 0);
+  const docs = has ? entries.filter(e => dataAt(e) < 0 && isDoc(e.parts[e.parts.length - 1])) : [];
   if (has) entries = entries.filter(e => dataAt(e) >= 0);
   if (new Set(entries.map(e => has ? e.parts.slice(0, dataAt(e) + 1).join('/') : e.parts[0])).size > 1) return toast('Folder này có nhiều mã hàng. Hãy chọn đúng folder của một mã (hoặc folder SDMN - DM bên trong).', true);
-  const files = entries.map(e => ({ ...e, name: e.parts[e.parts.length - 1], rel: e.parts.slice(has ? dataAt(e) : 1).join('/') }))
+  const files = [...entries, ...docs].map(e => ({ ...e, name: e.parts[e.parts.length - 1], rel: e.parts.slice(has && dataAt(e) >= 0 ? dataAt(e) : 1).join('/') }))
     .filter(f => !/^(~\$|\.)|^(thumbs\.db|desktop\.ini)$/i.test(f.name));
   if (!files.length) return quiet || toast('Folder không có file nào.', true);
   const errors = [], r = await importInto(s, files, 'style:' + s.id, errors);
@@ -1535,7 +1537,7 @@ async function autoLoad(s) { // gọi khi bấm chọn mã hàng
     if (!folderHandle || !await allowed(folderHandle)) return;
     const mine = (await listDir(folderHandle)).filter(e => {
       const i = parsePath(e.parts);
-      return i && i.wanted && i.year === s.year && i.month === s.month && i.customer === tidy(s.customer, 'KH') && codeKey(i.code) === codeKey(s.code);
+      return i && (i.wanted || isDoc(e.parts[e.parts.length - 1])) && i.year === s.year && i.month === s.month && i.customer === tidy(s.customer, 'KH') && codeKey(i.code) === codeKey(s.code);
     });
     if (mine.length) {
       const errors = [], r = await importInto(s, mine.map(e => ({ ...e, name: e.parts[e.parts.length - 1], rel: parsePath(e.parts).rel })), parsePath(mine[0].parts).base, errors);
@@ -1694,7 +1696,7 @@ function sheetKhop(wb,D,no){ // đúng bố cục sheet mẫu 4_Khop_duong_may
 async function parsePdfSpec(file){ // đọc bảng GRADED SPEC trong PDF theo vị trí chữ
   if(!window.pdfjsLib)throw new Error('Chưa tải được thư viện PDF (cần mạng).');
   const doc=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise,SZ=/^(XXS|XS|S|M|L|XL|XXL|XXXL|[1-6]XL?|0X|\d{1,2})$/i,found={};let chars=0,head=null,code='';
-  for(let n=1;n<=doc.numPages;n++){const t=await(await doc.getPage(n)).getTextContent(),lines=[];
+  for(let n=1;n<=doc.numPages;n++){const page=await doc.getPage(n),t=await page.getTextContent(),lines=[],notes=(await page.getAnnotations()).map(a=>({s:(a.contentsObj?.str||a.contents||'').trim(),y:(a.rect[1]+a.rect[3])/2})).filter(a=>/[\u3400-\u9fff]/.test(a.s));head=null;
     const items=t.items.filter(i=>i.str.trim()&&Math.abs(i.transform[1])<0.01).map(i=>({s:i.str.trim(),x:i.transform[4],c:i.transform[4]+i.width/2,y:i.transform[5]})).sort((a,b)=>b.y-a.y);
     for(const i of items){chars+=i.s.length;const l=lines[lines.length-1];if(l&&l.y-i.y<4)l.a.push(i);else lines.push({y:i.y,a:[i]})}
     for(const l of lines){l.a.sort((a,b)=>a.x-b.x);const all=l.a.map(i=>i.s).join(' '),st=/STYLE\s*(?:#|NO\.?|:)\s*:?\s*([A-Z0-9][A-Z0-9\-_\/]{3,})/i.exec(all);if(st){code=st[1];continue}
@@ -1709,7 +1711,7 @@ async function parsePdfSpec(file){ // đọc bảng GRADED SPEC trong PDF theo v
       const base=v.find(x=>/\d/.test(x)&&!/[<>]|--/.test(x)),vals=v.map(x=>/<|>|--/.test(x)?base||'':x.replace(/["”]/g,''));
       const tt=l.a.filter(i=>i.c>=right).map(i=>i.s).join('').replace(/\s/g,''),tm=(/(\d+\/\d+|\d*\.?\d+)\D*$/.exec(tt)||['','0'])[1];
       const key=code||(file.name.match(/[A-Z]*\d{2}[A-Z]?-?\d{3,}/i)||[file.name.replace(/\.pdf$/i,'')])[0];
-      (found[key]||={cm:/\bCM\b/.test(file.name.toUpperCase()),sizes:C.map(c=>c[0]),rows:[],comments:[]}).rows.push({en:name,vi:viName(name),zh,tp:tm,tm,v:vals})}}
+      (found[key]||={cm:/\bCM\b/.test(file.name.toUpperCase()),sizes:C.map(c=>c[0]),rows:[],comments:[]}).rows.push({en:name,vi:viName(name),zh:zh||notes.filter(a=>Math.abs(a.y-l.y-3)<9).sort((a,b)=>Math.abs(a.y-l.y-3)-Math.abs(b.y-l.y-3))[0]?.s||'',tp:tm,tm,v:vals})}}
   return{found,chars}}
 const VI=[[/waist circumference/i,'Vòng eo'],[/waistband height/i,'Cao cạp'],[/low hip/i,'Vòng mông dưới'],[/hip/i,'Vòng mông'],[/sweep/i,'Vòng gấu'],[/hem height/i,'Cao gấu'],[/cf .*length/i,'Dài giữa trước'],[/cb .*length/i,'Dài giữa sau'],[/slit length/i,'Dài xẻ'],[/chest|bust/i,'Vòng ngực'],[/sleeve length/i,'Dài tay'],[/inseam/i,'Dài giàng'],[/outseam/i,'Dài sườn ngoài'],[/thigh/i,'Vòng đùi'],[/rise/i,'Đũng']];
 const viName=n=>{const m=VI.find(x=>x[0].test(n));return m?m[1]+(/relaxed/i.test(n)?' - đo chùng':/extended/i.test(n)?' - kéo giãn':''):''};
