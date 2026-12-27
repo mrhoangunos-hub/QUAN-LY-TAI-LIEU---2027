@@ -59,6 +59,8 @@ dialog{border:0;border-radius:12px;padding:18px;width:min(420px,94vw);box-shadow
 <div id="busy" hidden><div><b id="busytitle">Đang tính tác nghiệp cắt…</b><div id="busytext" class="muted"></div><section id="live"></section><button class="btn danger" id="stoprun" hidden>■ Dừng chạy (giữ sơ đồ tốt nhất)</button></div></div><div id="toasts"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
 <script>
 /* ENGINE: đọc DXF, giác sơ đồ (nesting), tác nghiệp cắt, định mức */
 const Engine = (() => {
@@ -787,6 +789,7 @@ async function addFiles(files) {
       if (ext === 'dxf') kind = 'Mẫu DXF';
       else if (ext === 'mdl') kind = 'Mẫu Lectra MDL';
       else if (ext === 'rul') kind = 'Bảng nhảy cỡ RUL';
+      else if (ext === 'pdf') { if (await readPdfSpec(f)) kind = 'Thông số'; }
       else if (['xlsx', 'xls', 'csv'].includes(ext)) {
         kind = typeof isSpec === 'function' && await isSpec(f) ? 'Thông số' : await importQty(style, f) ? 'Sản lượng' : 'Tài liệu';
         if (kind === 'Tài liệu') toast(`${f.name}: chưa nhận ra bảng sản lượng hoặc bảng vải (cần dòng tiêu đề bắt đầu bằng "Màu" hoặc "Loại vải").`, true);
@@ -922,6 +925,22 @@ function applyBlocks(s, blocks) {
   }
   toast(`Đã đọc sản lượng: ${s.colors.length} màu, cỡ ${s.sizes.join(' ')}; loại vải ${[...by.keys()].join(', ')}.`);
 }
+function parseCommon(rows) { // mẫu chung: MÀU | LOẠI VẢI | các cỡ… | TOTAL
+  const hi = rows.findIndex(r => r && r.some(v => bare(v) === 'MAU') && r.some(v => bare(v) === 'LOAI VAI'));
+  if (hi < 0) return [];
+  const h = rows[hi], mc = h.findIndex(v => bare(v) === 'MAU'), fc = h.findIndex(v => bare(v) === 'LOAI VAI'), cols = [];
+  for (let j = fc + 1; j < h.length; j++) { const v = String(h[j] ?? '').trim(); if (/^(TOTAL|TONG)/.test(bare(v))) break; if (v) cols.push([j, v.toUpperCase()]); }
+  const out = []; let color = '';
+  for (const r of rows.slice(hi + 1)) {
+    const c = String(r?.[mc] ?? '').trim(), f = String(r?.[fc] ?? '').trim();
+    if (!c && !f) break;
+    if (/^(TOTAL|TONG)/.test(bare(c))) continue;
+    color = c || color;
+    const qty = cols.map(([j]) => Math.max(0, Math.round(num(String(r[j] ?? '').replace(/[.,](?=\d{3}\b)/g, '')))));
+    if (f && qty.some(q => q > 0)) out.push({ fabric: fabCode(f), color, sizes: cols.map(x => x[1]), qty });
+  }
+  return out;
+}
 function parseQtyRows(rows) {
   const hi = rows.findIndex(r => r && /^(màu|mau|color|colour)/i.test(String(r[0] || '').trim()));
   if (hi < 0) return null;
@@ -940,7 +959,7 @@ const FAB_COLS = [['name', 'Loại vải'], ['width', 'Khổ vải (cm)'], ['edg
 async function importQty(s, f) {
   if (!window.XLSX && /\.csv$/i.test(f.name)) {
     const rows = (await f.text()).replace(/^\ufeff/, '').split(/\r?\n/).map(l => l.split(/\t|;|,/).map(x => x.trim()));
-    const bl = parseBlocks(rows);
+    const bl = parseCommon(rows).length ? parseCommon(rows) : parseBlocks(rows);
     if (bl.length) { applyBlocks(s, bl); if (s.result) s.result.stale = true; return true; }
     const q = parseQtyRows(rows);
     if (q) { s.sizes = q.sizes; s.colors = q.colors; if (s.result) s.result.stale = true; toast(`Đã đọc sản lượng: ${q.colors.length} màu, ${q.sizes.length} cỡ.`); }
@@ -950,7 +969,7 @@ async function importQty(s, f) {
   const wb = /\.csv$/i.test(f.name) ? XLSX.read(await f.text(), { type: 'string', raw: true }) : XLSX.read(await f.arrayBuffer());
   let ok = false;
   const all = [];
-  for (const n of wb.SheetNames) all.push(...parseBlocks(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '' }), wb.Sheets[n]['!merges'] || []));
+  for (const n of wb.SheetNames) { const rows = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '' }), c = parseCommon(rows); all.push(...(c.length ? c : parseBlocks(rows, wb.Sheets[n]['!merges'] || []))); }
   if (all.length) { applyBlocks(s, all); ok = true; }
   for (const n of wb.SheetNames) {
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '' });
@@ -1165,8 +1184,8 @@ function exportCSV() {
 function template() {
   if (!window.XLSX) return toast('Chưa tải được thư viện Excel (cần mạng).', true);
   const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet([['MÀU VẢI'], ['MÀU 1', 'CỠ', 'XS', 'S', 'M', 'L', 'XL', 'VẢI CHÍNH'], ['SẢN LƯỢNG', '', 16, 507, 1249, 2321, 2089], [], ['MÀU 2', 'CỠ', '1X', '2X', '3X', '4X'], ['SẢN LƯỢNG', '', 509, 3229, 2102, 86]]);
-  ws['!merges'] = [{ s: { r: 1, c: 7 }, e: { r: 5, c: 7 } }];
+  const ws = XLSX.utils.aoa_to_sheet([['MÀU', 'LOẠI VẢI', 'XS', 'S', 'M', 'L', 'XL', 'TOTAL'], ['FA24M-2650', 'VC', 1000, 2000, 2000, 1000, '', 6000], ['FA24M-2638', 'VL', 1000, 2000, 2000, 1000, '', 6000]]);
+  ws['!cols'] = [{ wch: 18 }, { wch: 12 }];
   XLSX.utils.book_append_sheet(wb, ws, 'SanLuong');
   const ex = ['1', 'VL', 'M'].map(n => { const f = newFabric(n); return FAB_COLS.map(([k]) => k === 'byColor' ? (f[k] ? 'C' : 'K') : f[k]); });
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([FAB_COLS.map(c => c[1]), ...ex]), 'Vai');
@@ -1286,7 +1305,7 @@ document.addEventListener('click', async e => {
     case 'addfab': ensureFabric(cur, $('#newfab').value); stale(); break;
     case 'paste': {
       const rows = $('#paste').value.split('\n').map(l => l.split(/\t|;/).map(x => x.trim()));
-      const bl = parseBlocks(rows);
+      const bl = parseCommon(rows).length ? parseCommon(rows) : parseBlocks(rows);
       if (bl.length) { applyBlocks(cur, bl); stale(); break; }
       const q = parseQtyRows(rows);
       if (!q) return toast('Dòng đầu phải bắt đầu bằng "Màu".', true);
@@ -1672,14 +1691,40 @@ function sheetKhop(wb,D,no){ // đúng bố cục sheet mẫu 4_Khop_duong_may
     else add(/dải/.test(L)?x[0]:L,x[0],x[1],/dải/.test(L)?'Chiều dài dải':'')}
   if(!cur.seams?.[pick])w.addRow(['Cặp ghép tự động theo tên và hình chi tiết, cần đối chiếu trên Modaris.']).font={name:'Arial',size:8,italic:true}}
 // ---------- TỰ LẤY DỮ LIỆU & KIỂM TRA CHÉO ----------
-async function isSpec(file){if(!window.XLSX||!/\.xlsx?$/i.test(file.name))return false;
+async function parsePdfSpec(file){ // đọc bảng GRADED SPEC trong PDF theo vị trí chữ
+  if(!window.pdfjsLib)throw new Error('Chưa tải được thư viện PDF (cần mạng).');
+  const doc=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise,SZ=/^(XXS|XS|S|M|L|XL|XXL|XXXL|[1-6]XL?|0X|\d{1,2})$/i,found={};let chars=0,head=null,code='';
+  for(let n=1;n<=doc.numPages;n++){const t=await(await doc.getPage(n)).getTextContent(),lines=[];
+    const items=t.items.filter(i=>i.str.trim()&&Math.abs(i.transform[1])<0.01).map(i=>({s:i.str.trim(),x:i.transform[4],c:i.transform[4]+i.width/2,y:i.transform[5]})).sort((a,b)=>b.y-a.y);
+    for(const i of items){chars+=i.s.length;const l=lines[lines.length-1];if(l&&l.y-i.y<4)l.a.push(i);else lines.push({y:i.y,a:[i]})}
+    for(const l of lines){l.a.sort((a,b)=>a.x-b.x);const all=l.a.map(i=>i.s).join(' '),st=/STYLE\s*(?:#|NO\.?|:)\s*:?\s*([A-Z0-9][A-Z0-9\-_\/]{3,})/i.exec(all);if(st){code=st[1];continue}
+      const sz=l.a.filter(i=>SZ.test(i.s)),tol=l.a.find(i=>/^tol/i.test(i.s));
+      if(sz.length>=3&&(tol||sz.some(i=>/[a-z]/i.test(i.s)))){head={cols:sz.map(i=>[i.s.toUpperCase(),i.c]),tol:tol?.c};continue}
+      if(!head)continue;
+      const C=head.cols,gap=(C[C.length-1][1]-C[0][1])/(C.length-1),left=C[0][1]-gap/2,right=C[C.length-1][1]+gap/2;
+      let name=l.a.filter(i=>i.c<left).map(i=>i.s).join(' ');const zh=(name.match(/[\u3400-\u9fff][\u3400-\u9fff\-\d"”“]*/g)||[]).join(' ');
+      name=name.replace(/[\u3400-\u9fff]+[\-\d"”“]*/g,'').replace(/^\d+\s*/,'').trim();
+      const v=C.map(([,x])=>l.a.filter(i=>i.c>=left&&i.c<right&&Math.abs(i.c-x)<=gap/2).map(i=>i.s).join(' ').trim());
+      if(!name||!v.some(x=>/\d/.test(x)))continue;
+      const base=v.find(x=>/\d/.test(x)&&!/[<>]|--/.test(x)),vals=v.map(x=>/<|>|--/.test(x)?base||'':x.replace(/["”]/g,''));
+      const tt=l.a.filter(i=>i.c>=right).map(i=>i.s).join('').replace(/\s/g,''),tm=(/(\d+\/\d+|\d*\.?\d+)\D*$/.exec(tt)||['','0'])[1];
+      const key=code||(file.name.match(/[A-Z]*\d{2}[A-Z]?-?\d{3,}/i)||[file.name.replace(/\.pdf$/i,'')])[0];
+      (found[key]||={cm:/\bCM\b/.test(file.name.toUpperCase()),sizes:C.map(c=>c[0]),rows:[],comments:[]}).rows.push({en:name,vi:viName(name),zh,tp:tm,tm,v:vals})}}
+  return{found,chars}}
+const VI=[[/waist circumference/i,'Vòng eo'],[/waistband height/i,'Cao cạp'],[/low hip/i,'Vòng mông dưới'],[/hip/i,'Vòng mông'],[/sweep/i,'Vòng gấu'],[/hem height/i,'Cao gấu'],[/cf .*length/i,'Dài giữa trước'],[/cb .*length/i,'Dài giữa sau'],[/slit length/i,'Dài xẻ'],[/chest|bust/i,'Vòng ngực'],[/sleeve length/i,'Dài tay'],[/inseam/i,'Dài giàng'],[/outseam/i,'Dài sườn ngoài'],[/thigh/i,'Vòng đùi'],[/rise/i,'Đũng']];
+const viName=n=>{const m=VI.find(x=>x[0].test(n));return m?m[1]+(/relaxed/i.test(n)?' - đo chùng':/extended/i.test(n)?' - kéo giãn':''):''};
+async function readPdfSpec(file){const{found,chars}=await parsePdfSpec(file),keys=Object.keys(found);
+  if(!keys.length){toast(`${file.name}: ${chars<50?'PDF là ảnh scan, không có chữ để đọc. Dùng API key ở tab Kiểm rập.':'không thấy bảng thông số có hàng tiêu đề cỡ.'}`,true);return false}
+  Object.assign(cur.specs||={},found);toast(`Đã đọc thông số ${keys.join(', ')}: ${keys.map(k=>found[k].rows.length+' vị trí').join(', ')}. Hãy rà lại với PDF.`);return true}
+async function isSpec(file){if(/\.pdf$/i.test(file.name))return false;if(!window.XLSX||!/\.xlsx?$/i.test(file.name))return false;
   const wb=XLSX.read(await file.arrayBuffer());return wb.SheetNames.some(n=>XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:''}).some(r=>r.some(v=>/point of measure/i.test(v))))}
 let autoBusy=false;
 async function autoFill(s){ // tự đọc file thông số đã nằm trong Tài liệu
-  const xl=s.files.filter(f=>/\.xlsx?$/i.test(f.name)),sig=xl.map(f=>f.id).join();
-  if(autoBusy||!window.XLSX||s.autoSig===sig)return;autoBusy=true;
+  const xl=s.files.filter(f=>/\.(xlsx?|pdf)$/i.test(f.name)),sig='v2:'+xl.map(f=>f.id).join();
+  if(autoBusy||!window.XLSX||!window.pdfjsLib||s.autoSig===sig)return;autoBusy=true;
   for(const f of xl){try{const rec=await DB.get('files',f.id),file=new File([rec.blob],f.name);
-    if(await isSpec(file)&&cur===s){await readSpec(file);f.kind='Thông số'}}catch(e){console.error(e);toast(`${f.name}: ${e.message}`,true)}}
+    if(cur!==s)break;
+    if(/\.pdf$/i.test(f.name)){if(await readPdfSpec(file))f.kind='Thông số'}else if(await isSpec(file)){await readSpec(file);f.kind='Thông số'}}catch(e){console.error(e);toast(`${f.name}: ${e.message}`,true)}}
   s.autoSig=sig;autoBusy=false;if(cur===s){fillInfo(s);await save();refresh()}}
 function fillInfo(s){const d=s.files.filter(f=>/\.dxf$/i.test(f.name)),sizes=[...new Set(s.pieces.map(p=>p.size).filter(z=>z!=='*'))],I=s.info||={};
   const put=(k,v)=>{if(v&&!I[k])I[k]=v};put('Cỡ gốc',[...new Set(d.map(f=>f.sample).filter(Boolean))].join(' / '));put('Dải cỡ cần nhảy',sizes.join(' '));
@@ -1692,7 +1737,7 @@ function selfCross(p){const s=(a,b,c)=>Math.sign((b[0]-a[0])*(c[1]-a[1])-(b[1]-a
 const krRows=()=>onePerName(pick).map(({list,p},i)=>[i+1,p.name,p.qty,list.map(x=>x.size).join(' '),p.info?.grain?'Có':'THIẾU',p.info?.notch??'?',list.filter(x=>selfCross(x.poly)).map(x=>x.size).join(' ')||'Không',list.map(x=>{const b=Engine.bbox(x.poly);return `${x.size}: ${fmt(b.w,1)}×${fmt(b.h,1)}`}).join('; ')]);
 const KH=['STT','Tên chi tiết','SL','Có các cỡ','Canh sợi','Notch','Tự cắt (cỡ)','Dài × rộng (cm)'];
 const styleNo=()=>(pick.split('/').pop().match(/\d{5,}/)||[''])[0];
-const spec=()=>(cur.specs||{})[styleNo()];
+const spec=()=>{const S=cur.specs||{},K=Object.keys(S);return S[styleNo()]||S[K.find(k=>pick.includes(k))]||(K.length===1?S[K[0]]:undefined)};
 const val=v=>String(v??'').trim().split(/\s+/).reduce((a,t)=>{const[x,y]=t.replace(',','.').split('/');return a+(y?x/y:+x)},0);
 const num16=d=>{if(!Number.isFinite(d))return'';if(spec()?.cm)return d.toFixed(1);let n=Math.round(Math.abs(d)*16),q=16;while(n&&n%2===0&&q>1){n/=2;q/=2}
   const w=Math.floor(n/q),r=n%q;return(d<0&&n?'-':'')+(r?(w?w+' ':'')+r+'/'+q:w)};
@@ -1721,7 +1766,7 @@ async function readPDF(file){
   const t=j.content.map(c=>c.text||'').join('');(cur.specs||={})[styleNo()]=JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1));toast('Đã dịch xong. Hãy rà lại số đo so với PDF.')}
 const meas=(i,k)=>cur.meas?.[styleNo()+'|'+i+','+k]||'';
 const diff=(r,i,k)=>{const m=meas(i,k);if(!m)return null;const d=val(m)-val(r.v[k]);return{d,bad:d>Math.abs(val(r.tp))+1e-6||d<-Math.abs(val(r.tm))-1e-6}};
-function paneKR(P){if(!dxfList().length){P.innerHTML='<p class="muted">Chưa có mẫu rập DXF.</p>';return}
+function paneKR(P){if(!dxfList().length){P.innerHTML='<p class="muted">Chưa có mẫu rập DXF, chỉ hiện bảng thông số đã đọc.</p>'+Object.entries(cur.specs||{}).map(([k,S])=>`<div class="card"><h3>Thông số ${esc(k)}</h3><div class="scroll"><table><tr><th>Vị trí đo</th><th>+ / −</th>${S.sizes.map(x=>`<th>${esc(x)}</th>`).join('')}</tr>${S.rows.map(r=>`<tr><td>${esc(r.en)}<div class="muted">${esc([r.vi,r.zh].filter(Boolean).join(' | '))}</div></td><td>${esc(r.tp)} / ${esc(r.tm)}</td>${r.v.map(v=>`<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</table></div></div>`).join('');return}
   const sel=srcSelect(),S=spec();
   P.innerHTML=`<div class="row">${sel}<label class="btn">Thêm thông số (Excel/PDF)<input type="file" id="specfile" accept=".xlsx,.xls,.pdf" hidden></label><label>API key (chỉ cần cho PDF) <input type="password" id="apikey" value="${esc(apiKey)}"></label><button class="btn pri" id="krx">Xuất báo cáo kiểm rập</button></div>
   <p class="muted">Dịch PDF sẽ gửi tài liệu lên API của Anthropic và tính phí theo key của bạn. Key không được lưu lại.</p>
@@ -1756,7 +1801,7 @@ async function exportKR(){if(!window.ExcelJS)return toast('Chưa tải được 
 document.addEventListener('click',e=>{if(e.target.id==='tkx')exportTK();if(e.target.id==='krx')exportKR()});
 document.addEventListener('change',async e=>{const t=e.target,d=t.dataset;if(!cur)return;
   if(t.id==='apikey'){apiKey=t.value.trim();return}
-  if(t.id==='specfile'){const f=t.files[0];if(!f)return;try{await(/\.pdf$/i.test(f.name)?readPDF(f):readSpec(f))}catch(err){toast('Không đọc được: '+err.message,true)}}
+  if(t.id==='specfile'){const f=t.files[0];if(!f)return;try{await(/\.pdf$/i.test(f.name)?(await readPdfSpec(f)||await readPDF(f)):readSpec(f))}catch(err){toast('Không đọc được: '+err.message,true)}}
   else if(t.id==='krnote')cur.krnote=t.value;else if(t.id==='pick')pick=t.value;else if(t.id==='tkok')(cur.tkok||={})[pick]=t.checked;else if(d.tkf){(cur.tk||={})[pick+'|'+d.tkf]={f:t.value};(cur.tkok||={})[pick]=false}
   else if(d.info)(cur.info||={})[d.info]=t.value;else if(d.meas)(cur.meas||={})[styleNo()+'|'+d.meas]=t.value;else return;
   await save();renderMain()});
