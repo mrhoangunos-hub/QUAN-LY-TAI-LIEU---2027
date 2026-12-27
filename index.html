@@ -1483,7 +1483,7 @@ function onePerName(src){const all=cur.pieces.filter(p=>p.src===src),m=new Map()
   return [...m.values()].map(l=>({list:l,p:l.find(x=>x.size===sample)||l[Math.floor(l.length/2)]}))}
 function tkRows(src){const out=[];
   for(const {p} of onePerName(src))for(const code of fabList(p.fabric)){
-    let g=GROUPS.findIndex(x=>x[0].test(code));const n=bare(p.name),info=p.info||{},blank=[2,4,5].includes(g),o=(cur.tk||{})[src+'|'+p.name]||{};
+    let g=GROUPS.findIndex(x=>x[0].test(code));const n=bare(p.name),info=p.info||{},blank=[2,4,5,6].includes(g),o=(cur.tk||{})[src+'|'+p.name]||{};
     const auto=blank?'':/BO GIAY/.test(info.txt||'')?'Bổ giấy':info.star?'Đánh số':'ĐÁNH DẤU MP';
     const lat=![2,4].includes(g)&&/THAN (TRUOC|SAU)|CAU (VAI|NGUC)|NGUC (TRAI|PHAI)|^TAY\b/.test(n);
     out.push({g:g<0?99:g,code,p,name:p.name,qty:qtyFromName(p.name)||1,f:blank?'':o.f??auto,blank,
@@ -1496,7 +1496,7 @@ const srcSelect=()=>{const L=dxfList();if(!L.includes(pick))pick=L[0];return `<l
 function paneTK(P){if(!dxfList().length){P.innerHTML='<p class="muted">Chưa có mẫu rập DXF.</p>';return}
   const sel=srcSelect(),B=blocksOf(tkRows(pick));
   P.innerHTML=`<div class="row">${sel}<label><input type="checkbox" id="tkok" ${cur.tkok?.[pick]?'checked':''}> Đã kiểm tra cột Chi tiết đánh số</label><button class="btn pri" id="tkx">Xuất Excel TKCT</button></div>
-  <p class="note">Chưa tick xác nhận thì cột F để trống khi xuất. Mấu số app không tự nhận được, hãy chọn "Đánh số" bằng tay.</p><div class="scroll"><table><tr><th>TT</th><th>Tên chi tiết</th><th>Ký hiệu</th><th>Số lượng</th><th>Chi tiết đánh số</th><th>Ghi chú</th><th>Ghi chú 2</th></tr>
+  <p class="note">Chưa tick xác nhận thì cột F để trống khi xuất. Chun, mex, dựng, bông để trống cột F. Mấu số app không tự nhận được, hãy chọn "Đánh số" bằng tay.</p><div class="scroll"><table><tr><th>TT</th><th>Tên chi tiết</th><th>Ký hiệu</th><th>Số lượng</th><th>Chi tiết đánh số</th><th>Ghi chú</th><th>Ghi chú 2</th></tr>
   ${B.map(b=>`<tr class="tot"><td></td><td>${esc(b.title)} · TỔNG</td><td></td><td class="n">${b.l.reduce((a,r)=>a+r.qty,0)}</td><td colspan="3"></td></tr>`+b.l.map((r,i)=>`<tr><td>${i+1}</td><td>${esc(r.name)}</td><td>${esc(r.code)}</td><td class="n">${r.qty}${r.qty!==r.p.qty?`<div class="warn">variant: ${r.p.qty}</div>`:''}</td><td>${r.blank?'':`<select data-tkf="${esc(r.name)}">${['Đánh số','Bổ giấy','ĐÁNH DẤU MP'].map(v=>`<option ${v===r.f?'selected':''}>${v}</option>`).join('')}</select>`}</td><td>${r.gc}</td><td>${r.h}</td></tr>`).join('')).join('')}</table></div>`}
 function sketch(B){const W=920,cell=150,per=6;let y=10;const H=B.reduce((a,b)=>a+Math.ceil(b.l.length/per)*170+40,10);
   const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);
@@ -1513,7 +1513,7 @@ async function exportTK(){if(!window.ExcelJS)return toast('Chưa tải được 
   T.w.forEach((w,i)=>ws.getColumn(i+1).width=w||10);let n=0;
   const put=([h,cells],vals={})=>{const r=ws.getRow(++n);if(h)r.height=h;cells.forEach(([v,s],i)=>{const c=r.getCell(i+1);c.style=JSON.parse(JSON.stringify(T.st[s]));const val=i in vals?vals[i]:v;if(val!=null&&val!=='')c.value=typeof val==='string'&&val[0]==='='?{formula:val.slice(1)}:val});return n};
   T.head.forEach((r,i)=>put(r,i===1?{2:code}:i===2?{2:cur.customer}:{}));T.mh.forEach(m=>ws.mergeCells(m));
-  B.forEach(b=>{const first=n+2,last=n+1+b.l.length;put(T.tot,{1:b.title,2:'TỔNG',4:`=SUM(E${first}:E${last})`});
+  B.forEach(b=>{const first=n+2,last=n+1+b.l.length;put(T.tot,{1:b.title,2:'TỔNG',4:`=SUM(E${first}:E${last})`});for(let i=1;i<=8;i++){const c=ws.getRow(n).getCell(i);c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFFFF00'}};c.font={...c.font,bold:true}}
     b.l.forEach((r,i)=>put(T.line,{0:i+1,1:`${b.title}\n(${b.en})`,2:r.name,3:r.code,4:r.qty,5:ok?r.f:'',6:r.gc,7:r.h}));if(last>first)ws.mergeCells(first,2,last,2)});
   const f=n+1;T.foot.forEach(r=>put(r));T.mf.forEach(([a,b,c,d])=>ws.mergeCells(f+b,a,f+d,c));
   const v=wb.addWorksheet('VTDS'),img=sketch(B);v.getCell('A1').value=`SƠ ĐỒ / HÌNH ẢNH CHI TIẾT (CÂN ĐỐI HƯỚNG LÊN) - MÃ HÀNG: ${code} | SIZE MẪU: ${rows[0]?.p.size} | TỞ VẢI: 24H`;v.getCell('A1').font={name:'Times New Roman',bold:true,size:14};
@@ -1525,24 +1525,74 @@ function selfCross(p){const s=(a,b,c)=>Math.sign((b[0]-a[0])*(c[1]-a[1])-(b[1]-a
   for(let i=0;i<N;i++)for(let j=i+2;j<N;j++){if(!i&&j===N-1)continue;const a=p[i],b=p[(i+1)%N],c=p[j],d=p[(j+1)%N];if(s(a,b,c)*s(a,b,d)<0&&s(c,d,a)*s(c,d,b)<0)return true}return false}
 const krRows=()=>onePerName(pick).map(({list,p},i)=>[i+1,p.name,p.qty,list.map(x=>x.size).join(' '),p.info?.grain?'Có':'THIẾU',p.info?.notch??'?',list.filter(x=>selfCross(x.poly)).map(x=>x.size).join(' ')||'Không',list.map(x=>{const b=Engine.bbox(x.poly);return `${x.size}: ${fmt(b.w,1)}×${fmt(b.h,1)}`}).join('; ')]);
 const KH=['STT','Tên chi tiết','SL','Có các cỡ','Canh sợi','Notch','Tự cắt (cỡ)','Dài × rộng (cm)'];
-function specRows(){const L=String(cur.spec||'').split('\n').filter(x=>x.trim()).map(l=>l.split('\t'));return L}
-const val=v=>String(v||'').trim().split(/\s+/).reduce((a,t)=>{const[x,y]=t.replace(',','.').split('/');return a+(y?x/y:+x)},0);
+const styleNo=()=>(pick.split('/').pop().match(/\d{5,}/)||[''])[0];
+const spec=()=>(cur.specs||{})[styleNo()];
+const val=v=>String(v??'').trim().split(/\s+/).reduce((a,t)=>{const[x,y]=t.replace(',','.').split('/');return a+(y?x/y:+x)},0);
+const num16=d=>{if(!Number.isFinite(d))return'';if(spec()?.cm)return d.toFixed(1);let n=Math.round(Math.abs(d)*16),q=16;while(n&&n%2===0&&q>1){n/=2;q/=2}
+  const w=Math.floor(n/q),r=n%q;return(d<0&&n?'-':'')+(r?(w?w+' ':'')+r+'/'+q:w)};
+async function readSpec(file){ // Excel: Point Of Measure | tiếng Việt | tiếng Trung | +Tol | -Tol | cỡ…
+  const wb=XLSX.read(await file.arrayBuffer(),{cellNF:true});let found=0,dates=0;
+  for(const sn of wb.SheetNames){const ws=wb.Sheets[sn];if(!ws['!ref'])continue;const R=XLSX.utils.decode_range(ws['!ref']);
+    const get=(r,c)=>{const x=ws[XLSX.utils.encode_cell({r,c})];if(!x)return'';if(x.t==='n'&&x.z&&XLSX.SSF.is_date(x.z)){const d=XLSX.SSF.parse_date_code(x.v);dates++;return d.m+'/'+d.d}return String(x.v).trim()};
+    const row=r=>Array.from({length:R.e.c+1},(_,c)=>get(r,c));let h=-1;for(let r=0;r<=R.e.r;r++)if(row(r).some(v=>/point of measure/i.test(v))){h=r;break}
+    if(h<0)continue;const H=row(h),ip=H.findIndex(v=>/point of measure/i.test(v)),tp=H.findIndex(v=>/^\+\s*tol/i.test(v)),tm=H.findIndex(v=>/^-\s*tol/i.test(v));if(tp<0||tm<0)continue;
+    const cols=H.map((v,i)=>[v,i]).filter(([v,i])=>v&&i>tm),rows=[];
+    for(let r=h+1;r<=R.e.r;r++){const x=row(r),v=cols.map(c=>x[c[1]]);if(!v.some(Boolean))continue;const last=rows[rows.length-1];
+      rows.push({en:x[ip]||(last?last.en+' (dòng phụ)':''),vi:x[ip+1]&&ip+1<tp?x[ip+1]:'',zh:ip+2<tp?x[ip+2]:'',tp:x[tp],tm:x[tm],v})}
+    const code=(H.join(' ').match(/\d{5,}/)||sn.match(/\d{5,}/)||file.name.match(/\d{5,}/)||[styleNo()])[0];
+    (cur.specs||={})[code]={sizes:cols.map(c=>c[0]),rows};found++}
+  if(!found)return toast('Không thấy bảng có "Point Of Measure", "+ Tol", "- Tol".',true);
+  toast(`Đã đọc ${found} bảng thông số.`+(dates?` ${dates} ô bị Excel đổi thành ngày đã đổi lại thành phân số, hãy kiểm tra.`:''))}
+let apiKey='';
+async function readPDF(file){
+  if(!apiKey)return toast('Nhập API key Claude để app dịch PDF, hoặc gửi PDF cho Claude dịch trong khung chat.',true);
+  toast('Đang dịch PDF, chờ 1–3 phút…');
+  const data=await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result.split(',')[1]);f.readAsDataURL(file)});
+  const res=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':apiKey,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+    body:JSON.stringify({model:'claude-sonnet-5-6',max_tokens:32000,messages:[{role:'user',content:[{type:'document',source:{type:'base64',media_type:'application/pdf',data}},{type:'text',text:'Đọc toàn bộ tài liệu may mặc này. Dịch TẤT CẢ thông số và comment sang tiếng Việt, giữ nguyên bản gốc Anh/Trung, giữ nguyên số đo và đơn vị. Chỉ trả JSON: {"cm":false,"sizes":[],"rows":[{"en":"","vi":"","zh":"","tp":"","tm":"","v":[]}],"comments":[{"goc":"","vi":""}]}'}]}]})});
+  const j=await res.json();if(!res.ok)throw new Error(j.error?.message||res.status);
+  if(j.stop_reason==='max_tokens')throw new Error('PDF quá dài, hãy tách nhỏ.');
+  const t=j.content.map(c=>c.text||'').join('');(cur.specs||={})[styleNo()]=JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1));toast('Đã dịch xong. Hãy rà lại số đo so với PDF.')}
+const meas=(i,k)=>cur.meas?.[styleNo()+'|'+i+','+k]||'';
+const diff=(r,i,k)=>{const m=meas(i,k);if(!m)return null;const d=val(m)-val(r.v[k]);return{d,bad:d>Math.abs(val(r.tp))+1e-6||d<-Math.abs(val(r.tm))-1e-6}};
 function paneKR(P){if(!dxfList().length){P.innerHTML='<p class="muted">Chưa có mẫu rập DXF.</p>';return}
-  const sel=srcSelect(),[head=[],...body]=specRows(),sz=head.slice(2);
-  P.innerHTML=`<div class="row">${sel}<button class="btn pri" id="krx">Xuất Excel kiểm rập</button></div>
-  <div class="card"><h3>1. Thông tin chung</h3><div class="grid">${INFO.map(k=>`<label>${k}<input data-info="${k}" value="${esc(cur.info?.[k]||'')}"></label>`).join('')}</div></div>
-  <div class="card"><h3>2. Kiểm tra chi tiết</h3><div class="scroll"><table><tr>${KH.map(h=>`<th>${h}</th>`).join('')}</tr>${krRows().map(r=>`<tr>${r.map(v=>`<td class="${v==='THIẾU'?'warn':''}">${esc(v)}</td>`).join('')}</tr>`).join('')}</table></div></div>
-  <div class="card"><h3>3. Đối chiếu thông số khách</h3><p class="muted">Dán từ Excel, dòng đầu: Vị trí đo, Dung sai, rồi các cỡ. Sau đó nhập số đo rập vào từng ô.</p><textarea id="spec" rows="5" style="width:100%">${esc(cur.spec||'')}</textarea>
-  <div class="scroll"><table><tr><th>Vị trí đo</th><th>Dung sai</th>${sz.map(s=>`<th>${esc(s)}: Khách / Rập / Lệch</th>`).join('')}</tr>${body.map((r,i)=>`<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td>${sz.map((_,k)=>{const key=i+','+k,m=cur.meas?.[key]||'',d=m?val(m)-val(r[k+2]):null;return `<td>${esc(r[k+2])} <input class="q" data-meas="${key}" value="${esc(m)}"> <span class="${d!==null&&Math.abs(d)>Math.abs(val(r[1]))+1e-6?'warn':'ok'}">${d===null?'':(d>0?'+':'')+d.toFixed(3)}</span></td>`}).join('')}</tr>`).join('')}</table></div></div>`}
-function exportKR(){if(!window.XLSX)return toast('Chưa tải được thư viện Excel (cần mạng).',true);
-  const wb=XLSX.utils.book_new(),add=(n,a)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(a),n),[head=[],...body]=specRows();
-  add('ThongTin',[['Mã hàng',cur.code],['Khách hàng',cur.customer],...INFO.map(k=>[k,cur.info?.[k]||''])]);add('ChiTiet',[KH,...krRows()]);
-  add('ThongSo',[[head[0],head[1],...head.slice(2).flatMap(s=>[s+' Khách',s+' Rập',s+' Lệch'])],...body.map((r,i)=>[r[0],r[1],...head.slice(2).flatMap((_,k)=>{const m=cur.meas?.[i+','+k]||'';return[r[k+2],m,m?+(val(m)-val(r[k+2])).toFixed(4):'']})])]);
-  XLSX.writeFile(wb,safe(`KiemRap_${cur.code}.xlsx`))}
+  const sel=srcSelect(),S=spec();
+  P.innerHTML=`<div class="row">${sel}<label class="btn">Thêm thông số (Excel/PDF)<input type="file" id="specfile" accept=".xlsx,.xls,.pdf" hidden></label><label>API key (chỉ cần cho PDF) <input type="password" id="apikey" value="${esc(apiKey)}"></label><button class="btn pri" id="krx">Xuất báo cáo kiểm rập</button></div>
+  <p class="muted">Dịch PDF sẽ gửi tài liệu lên API của Anthropic và tính phí theo key của bạn. Key không được lưu lại.</p>
+  <div class="card"><h3>Thông tin chung</h3><div class="grid">${INFO.map(k=>`<label>${k}<input data-info="${k}" value="${esc(cur.info?.[k]||'')}"></label>`).join('')}</div></div>
+  <div class="card"><h3>Kiểm tra chi tiết</h3><div class="scroll"><table><tr>${KH.map(h=>`<th>${h}</th>`).join('')}</tr>${krRows().map(r=>`<tr>${r.map(v=>`<td class="${v==='THIẾU'?'warn':''}">${esc(v)}</td>`).join('')}</tr>`).join('')}</table></div></div>
+  <div class="card"><h3>Đối chiếu thông số ${esc(styleNo())}</h3>${!S?'<p class="muted">Chưa có bảng thông số cho mã này.</p>':`<div class="scroll"><table><tr><th>Vị trí đo</th><th>+ / −</th>${S.sizes.map(x=>`<th>${esc(x)}: khách / rập / lệch</th>`).join('')}</tr>${S.rows.map((r,i)=>`<tr><td>${esc(r.en)}<div class="muted">${esc(r.vi)}</div></td><td>${esc(r.tp)} / ${esc(r.tm)}</td>${S.sizes.map((_,k)=>{const d=diff(r,i,k);return `<td>${esc(r.v[k])} <input class="q" data-meas="${i},${k}" value="${esc(meas(i,k))}"> <span class="${d?.bad?'warn':'ok'}">${d?num16(d.d):''}</span></td>`}).join('')}</tr>`).join('')}</table></div>`}
+  ${(S?.comments||[]).map(c=>`<p>${esc(c.goc)}<br><small class="muted">→ ${esc(c.vi)}</small></p>`).join('')}</div>
+  <div class="card"><h3>Ghi chú và giả định</h3><textarea id="krnote" rows="4" style="width:100%">${esc(cur.krnote||'')}</textarea></div>`}
+async function exportKR(){if(!window.ExcelJS)return toast('Chưa tải được thư viện Excel (cần mạng).',true);
+  const S=spec()||{sizes:[],rows:[],comments:[]},Z=S.sizes,no=styleNo(),wb=new ExcelJS.Workbook();
+  const line={style:'thin'},box={left:line,right:line,top:line,bottom:line},fill=a=>({type:'pattern',pattern:'solid',fgColor:{argb:a}});
+  const sheet=(name,title,widths,head)=>{const w=wb.addWorksheet(name,{pageSetup:{paperSize:9,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0}});widths.forEach((x,i)=>w.getColumn(i+1).width=x);
+    w.addRow([title]).font={name:'Arial',size:12,bold:true};w.addRow([]);
+    w.addRow(head).eachCell(c=>{c.font={name:'Arial',size:10,bold:true,color:{argb:'FFFFFFFF'}};c.fill=fill('FF1F3864');c.border=box;c.alignment={horizontal:'center',vertical:'middle',wrapText:true}});return w};
+  const add=(w,a,size=9)=>{const r=w.addRow(a);r.eachCell({includeEmpty:true},c=>{c.font={name:'Arial',size};c.border=box;c.alignment={vertical:'middle',wrapText:true}});return r};
+  const sub=(w,t)=>{w.addRow(['',t]).getCell(2).font={name:'Arial',size:8,italic:true,color:{argb:'FF555555'}}};
+  const a=sheet('1_Bang_khach_dich',`BẢNG THÔNG SỐ KHÁCH - MÃ ${no}`,[5,62,9,9,...Z.map(()=>9)],['STT','Point Of Measure / 部位','Dung sai +','Dung sai -',...Z]);
+  S.rows.forEach((r,i)=>{add(a,[i+1,r.en,r.tp,r.tm,...r.v],10);sub(a,'→ '+r.vi+(r.zh?' | '+r.zh:''))});(S.comments||[]).forEach(c=>{add(a,['',c.goc],10);sub(a,'→ '+c.vi)});
+  const steps=Z.slice(1).map((z,k)=>Z[k]+'→'+z),n=Z.length;
+  const b=sheet('2_Do_rap_doi_chieu',`BẢNG ĐO RẬP ĐỐI CHIẾU VỚI BẢNG KHÁCH - MÃ ${no}`,[5,38,9,16,...Array(n*3+steps.length*2).fill(8),30],['STT','Vị trí đo','Dung sai ±','Cách lấy số rập',...Z.flatMap(z=>[z+' Khách',z+' Rập',z+' Lệch']),...steps.map(x=>'Khách '+x),...steps.map(x=>'Rập '+x),'Ghi chú']);
+  S.rows.forEach((r,i)=>{const got=Z.map((_,k)=>meas(i,k)),step=g=>steps.map((_,k)=>g[k]&&g[k+1]?num16(val(g[k+1])-val(g[k])):'—');
+    const row=add(b,[i+1,r.vi||r.en,r.tp,got.some(Boolean)?'Đo trên rập':'Chưa đo',...Z.flatMap((_,k)=>{const d=diff(r,i,k);return[r.v[k],got[k]||'—',d?num16(d.d):'—']}),...step(r.v),...step(got),'']);
+    Z.forEach((_,k)=>{row.getCell(6+k*3).fill=fill('FFFFF2CC');const d=diff(r,i,k);if(d)row.getCell(7+k*3).fill=fill(d.bad?'FFF8CBAD':'FFE2EFDA')})});
+  const smp=cur.files.find(f=>(f.rel||f.name)===pick)?.sample,bi=Math.max(0,Z.findIndex(z=>z===smp));
+  const c=sheet('3_Bang_nhay_size',`BẢNG NHẢY SIZE (cỡ gốc ${Z[bi]||''})`,[34,34,...Z.map(()=>8),70],['Vị trí / đường đo','Chi tiết áp dụng',...Z,'Cách nhảy trên rập']);
+  S.rows.forEach(r=>add(c,[r.vi||r.en,'',...r.v.map(v=>v?num16(val(v)-val(r.v[bi])):''),'']));
+  const d=sheet('4_Khop_duong_may','KHỚP ĐƯỜNG MAY GIỮA CÁC CHI TIẾT',[36,20,...Z.map(()=>9),60],['Cặp đường may','Chi tiết',...Z,'Nhận xét']);
+  for(let i=0;i<8;i++)add(d,Array(n+3).fill(''));
+  const e=sheet('5_Ten_chi_tiet','DANH SÁCH CHI TIẾT',[8,34,8,22,10,12,14,90],KH);krRows().forEach(r=>add(e,r,10));
+  const f=sheet('6_Ghi_chu','GHI CHÚ VÀ GIẢ ĐỊNH',[130],['Nội dung']);[...INFO.map(k=>k+': '+(cur.info?.[k]||'')),...(cur.krnote||'').split('\n')].forEach(x=>add(f,[x],10));
+  download(new Blob([await wb.xlsx.writeBuffer()]),safe(`${no}_BAO_CAO_KIEM_TRA_NHAY_SIZE.xlsx`))}
 document.addEventListener('click',e=>{if(e.target.id==='tkx')exportTK();if(e.target.id==='krx')exportKR()});
 document.addEventListener('change',async e=>{const t=e.target,d=t.dataset;if(!cur)return;
-  if(t.id==='pick')pick=t.value;else if(t.id==='tkok')(cur.tkok||={})[pick]=t.checked;else if(d.tkf){(cur.tk||={})[pick+'|'+d.tkf]={f:t.value};(cur.tkok||={})[pick]=false}
-  else if(d.info)(cur.info||={})[d.info]=t.value;else if(t.id==='spec'){cur.spec=t.value;cur.meas={}}else if(d.meas)(cur.meas||={})[d.meas]=t.value;else return;
+  if(t.id==='apikey'){apiKey=t.value.trim();return}
+  if(t.id==='specfile'){const f=t.files[0];if(!f)return;try{await(/\.pdf$/i.test(f.name)?readPDF(f):readSpec(f))}catch(err){toast('Không đọc được: '+err.message,true)}}
+  else if(t.id==='krnote')cur.krnote=t.value;else if(t.id==='pick')pick=t.value;else if(t.id==='tkok')(cur.tkok||={})[pick]=t.checked;else if(d.tkf){(cur.tk||={})[pick+'|'+d.tkf]={f:t.value};(cur.tkok||={})[pick]=false}
+  else if(d.info)(cur.info||={})[d.info]=t.value;else if(d.meas)(cur.meas||={})[styleNo()+'|'+d.meas]=t.value;else return;
   await save();renderMain()});
 </script>
 </body></html>
