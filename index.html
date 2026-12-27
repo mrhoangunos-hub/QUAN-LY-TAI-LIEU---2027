@@ -361,7 +361,7 @@ const Engine = (() => {
             for (const k in draw) if (k !== 'text') draw[k] = draw[k].concat(half[k]);
           }
         }
-        out.push({ off: [b.x0, b.y0], draw, info: r.info, name: r.name, size: it.size, material: r.material, qty: r.qty, graded: !!rul, poly: simplify(p.map(q => [q[0] - b.x0, q[1] - b.y0]), 0.1) });
+        out.push({ full: p.map(q => [q[0] - b.x0, q[1] - b.y0]), off: [b.x0, b.y0], draw, info: r.info, name: r.name, size: it.size, material: r.material, qty: r.qty, graded: !!rul, poly: simplify(p.map(q => [q[0] - b.x0, q[1] - b.y0]), 0.1) });
       }
     }
     if (rul && !points) throw new Error('Có file RUL nhưng DXF không có điểm nhảy cỡ dạng "# n" khớp đường cắt.');
@@ -691,7 +691,7 @@ const Engine = (() => {
   }
   const ratioText = (r, sizes) => r.map((k, i) => k ? `${sizes[i]}×${k}` : '').filter(Boolean).join(' ');
 
-  return { ctl, optimize, parseDXF, parseRUL, polyArea, bbox, rect, nest, planCut, computeFabric, ratioText, norm };
+  return { ctl, optimize, gradePoly, parseDXF, parseRUL, polyArea, bbox, rect, nest, planCut, computeFabric, ratioText, norm };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;
 
@@ -1948,5 +1948,86 @@ document.addEventListener('click',e=>{const i=e.target.dataset?.nrpng;if(i==null
     nrPieces()[+i].sizes.forEach((z,k)=>{if(nrOff[z.size])return;g.fillStyle=NR_COL[k%NR_COL.length];g.fillText(z.size,px,28);px+=g.measureText(z.size).width+20});
     c.toBlob(b=>download(b,safe(`NHAY RAP - ${name}.png`)))};
   img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(x))});
+</script>
+<script>
+// ---------- NHẢY THEO QUY ƯỚC (1 cỡ + bảng thông số) & XUẤT DXF+RUL ----------
+const AG=[['nw','Rộng cổ',/neck width/i],['fd','Sâu cổ trước',/front neck drop/i],['bd','Sâu cổ sau',/back neck drop/i],['ah','Sâu nách',/armhole depth/i],['fb','Ngang ngực thân trước',/front bust/i],['bb','Ngang ngực thân sau',/back bust/i],['sw','Ngang gấu (1 thân)',/sweep/i],['fl','Dài thân trước',/length.*\bcf\b|\bcf\b\)|@ CF/i],['bl','Dài thân sau',/@ CB|\bcb\b\)/i],['ua','Bắp tay (đo nửa vòng)',/upper ?arm/i],['so','Cửa tay (đo nửa vòng)',/sleeve opening/i],['sl','Dài tay',/sleeve length/i],['cn','Dài chun cổ',/neck opening/i],['ct','Dài chun tay',/sleeve opening/i,2],['np','Dài nẹp',/placket length/i]];
+const agKey=()=>pick, agGet=()=>cur.auto?.[agKey()];
+function agDraft(){const S=spec(),base=cur.files.find(f=>(f.rel||f.name)===pick)?.sample||onePerName(pick)[0]?.p.size;
+  const a=agGet()||cur.agd?.[pick];if(a)return a;const sizes=S?S.sizes:['XS','S','M','L','XL'];
+  return{sizes,sample:sizes.includes(base)?base:sizes[Math.floor((sizes.length-1)/2)],cm:S?!!S.cm:true,v:agFill(sizes,sizes.includes(base)?base:sizes[Math.floor((sizes.length-1)/2)])}}
+function agFill(sizes,sample){const S=spec(),v={},m=S?S.sizes.indexOf(sample):-1;
+  for(const[k,,re,mul=1]of AG){const r=S?.rows.find(r=>re.test(r.en));v[k]=sizes.map((z,i)=>{if(!r||m<0||!r.v[i]||!r.v[m])return 0;return+((val(r.v[i])-val(r.v[m]))*mul).toFixed(4)})}return v}
+function agAnchors(name,poly,rot,d,n){const c=Math.cos(rot),s=Math.sin(rot),P=poly.map(([x,y])=>[x*c-y*s,x*s+y*c]),b=Engine.bbox(P),N=bare(name),u=d.cm?1:2.54;
+  const g=k=>(d.v[k]?.[n]||0)*u,ext=f=>P.reduce((a,p,i)=>f(p)>f(P[a])?i:a,0),tl=ext(([x,y])=>y-x),tr=ext(([x,y])=>x+y),bl=ext(([x,y])=>-x-y),br=ext(([x,y])=>x-y),out=[];
+  const add=(p,dx,dy)=>out.push({p,d:[dx*c+dy*s,-dx*s+dy*c]});
+  const under=(i,j,sgn)=>{const a=P[i],e=P[j],L=Math.hypot(e[0]-a[0],e[1]-a[1])||1;let best=null,bd=2;
+    for(const step of[1,-1]){const path=[];for(let k=i;k!==j;k=(k+step+P.length)%P.length)path.push(P[k]);if(path.some(p=>sgn*(p[0]-(b.x0+b.w/2))<0))continue;
+      for(const p of path){const t=(e[1]-a[1])*(p[0]-a[0])-(e[0]-a[0])*(p[1]-a[1]),o=Math.abs(t)/L;if(o>bd&&sgn*(p[0]-(a[0]+(e[0]-a[0])*(p[1]-a[1])/((e[1]-a[1])||1)))>0){bd=o;best=p}}}return best};
+  if(b.w/b.h>4||/CHUN|NEP|VIEN|^BO |CAP/.test(N)){const L=/CHUN/.test(N)?(/CO\b/.test(N)?g('cn'):/TAY/.test(N)?g('ct'):0):/NEP/.test(N)?g('np'):/\bCO\b/.test(N)?g('cn'):0;
+    add(P[tl],-L/2,0);add(P[bl],-L/2,0);add(P[tr],L/2,0);add(P[br],L/2,0)}
+  else if(/THAN/.test(N)){const back=/SAU/.test(N),nw=g('nw')/2,nd=g(back?'bd':'fd'),len=g(back?'bl':'fl'),cx=b.x0+b.w/2,ys=[];
+    P.forEach((a,i)=>{const e=P[(i+1)%P.length];if((a[0]<=cx)!==(e[0]<=cx))ys.push(a[1]+(e[1]-a[1])*(cx-a[0])/(e[0]-a[0]))});
+    add(P[tl],-nw,nd);add(P[tr],nw,nd);add(P[bl],-g('sw')/2,nd-len);add(P[br],g('sw')/2,nd-len);
+    if(ys.length>1){add([cx,Math.max(...ys)],0,0);add([cx,Math.min(...ys)],0,nd-len)}
+    const w=g(back?'bb':'fb')/2,ul=under(tl,bl,-1),ur=under(tr,br,1);if(ul)add(ul,-w,nd-g('ah'));if(ur)add(ur,w,nd-g('ah'))}
+  else if(/TAY/.test(N)){const up=g('ua'),op=g('so'),len=g('sl'),ul=under(tl,bl,-1),ur=under(tr,br,1),t=ul&&ur?up/2:up;
+    add(P[tl],-t,0);add(P[tr],t,0);add(P[bl],-op,-len);add(P[br],op,-len);if(ul)add(ul,-up,0);if(ur)add(ur,up,0)}
+  const back=([x,y])=>[x*c+y*s,-x*s+y*c];return out.map(o=>({p:back(o.p),d:o.d}))}
+function agRule(d,p,rot){const per=d.sizes.map((_,n)=>agAnchors(p.name,p.poly,rot,d,n)),marks=per[0].map((a,i)=>({rule:i+1,p:a.p})),rules={};
+  marks.forEach((m,i)=>rules[i+1]=per.map(a=>a[i].d));return{marks,rul:{sizes:d.sizes,rules}}}
+const agRot=(p)=>viewAngle(p.poly)+(((cur.tk||{})[pick+'|'+p.name]||{}).rot||0)*Math.PI/180;
+const nrPieces0=nrPieces;
+nrPieces=function(){const d=agGet();if(!d)return nrPieces0();
+  return onePerName(pick).map(({p})=>{const rot=agRot(p),c=Math.cos(rot),s=Math.sin(rot),o=p.off||[0,0],{marks,rul}=agRule(d,p,rot),g=Engine.gradePoly(p.poly,marks,rul);
+    return{name:p.name,sample:d.sample,sizes:d.sizes.map((size,i)=>({size,poly:g.polys[i].map(([x,y])=>[(x+o[0])*c-(y+o[1])*s,(x+o[0])*s+(y+o[1])*c])}))}})};
+// ----- xuất -----
+async function expData(){const f=cur.files.find(f=>(f.rel||f.name)===pick),ruls=cur.files.filter(f=>/\.rul$/i.test(f.name)),st=n=>n.replace(/\.\w+$/,'').toLowerCase(),rf=ruls.find(x=>st(x.name)===st(f.name));
+  const txt=async x=>(await DB.get('files',x.id)).blob.text(),d=agGet(),r=Engine.parseDXF(await txt(f),f.unit||'',!d&&rf?await txt(rf):null);
+  if(!d&&!r.sizes)throw new Error('Mã này chưa nhảy cỡ. Hãy bấm "Nhảy rập theo quy ước" trước.');
+  const sizes=d?d.sizes:r.sizes,sample=d?d.sample:r.sample,m=new Map();r.pieces.forEach(p=>{if(!m.has(p.name))m.set(p.name,[]);m.get(p.name).push(p)});
+  return{sizes,sample,pieces:[...m.values()].map(l=>{const p=d?l[0]:l.find(q=>q.size===sample)||l[0];let polys;
+    if(d){const{marks,rul}=agRule(d,{name:p.name,poly:p.full},agRot(p));polys=Engine.gradePoly(p.full,marks,rul).polys}
+    else polys=sizes.map(z=>l.find(q=>q.size===z).full);
+    if(polys.some(q=>q.length!==polys[0].length))throw new Error('Số điểm giữa các cỡ không khớp ở chi tiết '+p.name);
+    return{name:p.name,qty:p.qty,material:p.material,draw:p.draw,polys}})}}
+function mkFiles(D,only,title){const bi=D.sizes.indexOf(D.sample),L=[],rules=[],ids=new Map();const g=(c,v)=>L.push(c,v),mm=v=>(v*10).toFixed(3);
+  const ruleOf=deltas=>{const key=deltas.map(a=>a.map(mm).join()).join(';');if(!ids.has(key)){rules.push(deltas);ids.set(key,rules.length)}return ids.get(key)};
+  const line=(pts,layer,closed)=>{g(0,'POLYLINE');g(8,layer);g(66,1);g(70,closed?1:0);pts.forEach(p=>{g(0,'VERTEX');g(8,layer);g(10,mm(p[0]));g(20,mm(p[1]))});g(0,'SEQEND')};
+  const text=(t,p,layer)=>{g(0,'TEXT');g(8,layer);g(10,mm(p[0]));g(20,mm(p[1]));g(40,'3.0');g(1,t)};
+  const list=D.pieces.filter(p=>!only||p.name===only);
+  g(0,'SECTION');g(2,'HEADER');g(9,'$INSUNITS');g(70,4);g(0,'ENDSEC');g(0,'SECTION');g(2,'BLOCKS');
+  list.forEach((p,n)=>{const B=p.polys[bi],keep=new Set([0]),far=B.reduce((a,q,i)=>Math.hypot(q[0]-B[0][0],q[1]-B[0][1])>Math.hypot(B[a][0]-B[0][0],B[a][1]-B[0][1])?i:a,0);keep.add(far);
+    const dp=(i,j)=>{let w=0,at=-1;for(let k=i+1;k<j;k++)for(const P of p.polys){const a=P[i],b=P[j%P.length],q=P[k],dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((q[0]-a[0])*dx+(q[1]-a[1])*dy)/l)):0,e=Math.hypot(q[0]-a[0]-t*dx,q[1]-a[1]-t*dy);if(e>w){w=e;at=k}}if(w>.02){keep.add(at);dp(i,at);dp(at,j)}};
+    dp(0,far);dp(far,B.length);const idx=[...keep].sort((a,b)=>a-b);
+    g(0,'BLOCK');g(2,'P'+(n+1));g(70,0);g(10,0);g(20,0);line(idx.map(i=>B[i]),'1',true);
+    idx.forEach(i=>text('# '+ruleOf(p.polys.map(P=>[P[i][0]-B[i][0],P[i][1]-B[i][1]])),B[i],'1'));
+    const dr=p.draw||{};(dr.sew||[]).forEach(l=>line(l,'14'));(dr.inner||[]).forEach(l=>line(l,'8'));(dr.grain||[]).forEach(l=>line(l,'7'));
+    (dr.notch||[]).forEach(([a,b])=>{g(0,'POINT');g(8,'4');g(10,mm(a[0]));g(20,mm(a[1]));g(30,mm(Math.hypot(b[0]-a[0],b[1]-a[1])));g(50,(Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI).toFixed(2))});
+    const c=Engine.bbox(B),at=[c.x0+c.w/2,c.y0+c.h/2];['Piece Name: '+p.name,'Size: '+D.sample,'Quantity: '+p.qty,'Material: '+(p.material||'')].forEach((t,i)=>text(t,[at[0],at[1]-i*.5],'1'));g(0,'ENDBLK')});
+  g(0,'ENDSEC');g(0,'SECTION');g(2,'ENTITIES');list.forEach((p,n)=>{g(0,'INSERT');g(8,'1');g(2,'P'+(n+1));g(10,0);g(20,0)});g(0,'ENDSEC');g(0,'EOF');
+  const R=['ANSI/AAMA VERSION: 1.0.0','UNITS: METRIC','GRADE RULE TABLE: '+title,'NUMBER OF SIZES: '+D.sizes.length,'SIZE LIST: '+D.sizes.join(' '),'SAMPLE SIZE: '+D.sample];
+  rules.forEach((r,i)=>{R.push('RULE: DELTA '+(i+1));for(let k=0;k<r.length;k+=4)R.push(r.slice(k,k+4).map(a=>mm(a[0])+', '+mm(a[1])).join('   '))});R.push('END');
+  return{dxf:L.join('\r\n')+'\r\n',rul:R.join('\r\n')+'\r\n'}}
+async function expZip(only){try{const D=await expData(),name=safe((pick.split('/').pop().replace(/\.dxf$/i,''))+' - NHAY'+(only?' - '+only:'')),f=mkFiles(D,only,name),z=new JSZip();z.file(name+'.dxf',f.dxf);z.file(name+'.rul',f.rul);download(await z.generateAsync({type:'blob'}),name+'.zip');toast('Đã xuất DXF + RUL.')}catch(e){toast(e.message,true)}}
+function agCard(){const d=agDraft();return`<div class="card" id="agc"><h3>Nhảy rập theo quy ước (file 1 cỡ + bảng thông số)</h3>
+ <p class="muted">Mỗi ô là số chênh so với cỡ gốc (${d.cm?'cm':'inch'}), lấy sẵn từ bảng thông số và sửa được. Ghim tại giữa cổ. Thông số có chun/smock là số thành phẩm, hãy kiểm lại bước trên rập trước khi cắt.</p>
+ <div class="row"><label>Các cỡ <input id="agsz" value="${esc(d.sizes.join(' '))}"></label><label>Cỡ gốc <select id="agbase">${d.sizes.map(z=>`<option ${z===d.sample?'selected':''}>${esc(z)}</option>`).join('')}</select></label><label>Đơn vị <select id="agcm"><option value="1" ${d.cm?'selected':''}>cm</option><option value="" ${d.cm?'':'selected'}>inch</option></select></label></div>
+ <div class="scroll"><table><tr><th>Thông số</th>${d.sizes.map(z=>`<th>${esc(z)}</th>`).join('')}</tr>${AG.map(([k,t])=>`<tr><td>${t}</td>${d.sizes.map((_,i)=>`<td><input data-ag="${k},${i}" value="${d.v[k]?.[i]||0}" style="width:64px" ${d.sizes[i]===d.sample?'disabled':''}></td>`).join('')}</tr>`).join('')}</table></div>
+ <div class="row"><button class="btn pri" id="agrun">Nhảy rập theo quy ước</button>${agGet()?'<button class="btn" id="agoff">Bỏ kết quả nhảy</button>':''}</div></div>`}
+const paneNR0=paneNR;
+paneNR=function(P){paneNR0(P);if(!dxfList().length)return;
+  const graded=new Set(onePerName(pick).flatMap(x=>x.list.map(q=>q.size))).size>1&&onePerName(pick)[0].p.graded;
+  P.querySelector('.row').insertAdjacentHTML('beforeend','<button class="btn pri" id="expall">Xuất DXF + RUL</button>');
+  P.querySelectorAll('[data-nrpng]').forEach(b=>b.insertAdjacentHTML('afterend',` <button class="btn sm" data-exp="${esc(nrPieces()[+b.dataset.nrpng].name)}">DXF + RUL</button>`));
+  if(!graded){P.querySelector('.note')?.remove();P.querySelector('.row').insertAdjacentHTML('afterend',agCard())}};
+document.addEventListener('click',async e=>{const t=e.target;if(!cur)return;
+  if(t.id==='expall')expZip();else if(t.dataset?.exp)expZip(t.dataset.exp);
+  else if(t.id==='agrun'){const d=agDraft();try{(cur.auto||={})[pick]=d;nrPieces()}catch(x){delete cur.auto[pick];return toast(x.message,true)}await save();renderMain()}
+  else if(t.id==='agoff'){delete cur.auto[pick];await save();renderMain()}});
+document.addEventListener('change',async e=>{const t=e.target;if(!cur||!t.closest?.('#agc'))return;const d=structuredClone(agDraft());
+  if(t.dataset.ag){const[k,i]=t.dataset.ag.split(',');(d.v[k]||=[])[+i]=val(t.value.replace(/^-/,''))*(t.value.trim()[0]==='-'?-1:1)||0}
+  else{if(t.id==='agsz'){d.sizes=t.value.split(/[\s,;]+/).filter(Boolean);if(!d.sizes.includes(d.sample))d.sample=d.sizes[0]}if(t.id==='agbase')d.sample=t.value;if(t.id==='agcm')d.cm=!!t.value;d.v=agFill(d.sizes,d.sample)}
+  (cur.agd||={})[pick]=d;if(cur.auto?.[pick])cur.auto[pick]=d;await save();renderMain()});
 </script>
 </body></html>
