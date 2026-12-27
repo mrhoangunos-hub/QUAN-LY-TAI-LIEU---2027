@@ -2052,4 +2052,25 @@ document.addEventListener('change',async e=>{const t=e.target;if(!cur||!t.closes
   else{if(t.id==='agsz'){d.sizes=t.value.split(/[\s,;]+/).filter(Boolean);if(!d.sizes.includes(d.sample))d.sample=d.sizes[0]}if(t.id==='agbase')d.sample=t.value;if(t.id==='agcm')d.cm=!!t.value;d.v=agFill(d.sizes,d.sample)}
   (cur.agd||={})[pick]=d;if(cur.auto?.[pick])cur.auto[pick]=d;await save();renderMain()});
 </script>
+<script>
+// ---------- TỰ ĐỘNG NHẢY + ĐỐI CHIẾU ----------
+function agReport(){const d=agGet(),S=spec();if(!d)return'';
+  const used=new Set(),rows=AG.map(([k,t,re])=>{const r=S?.rows.find(r=>re.test(r.en));if(r)used.add(r);const moved=(d.v[k]||[]).some(x=>x);return`<tr><td>${t}</td><td>${r?esc(r.en):'<span class="warn">Không tìm thấy trong bảng thông số</span>'}</td><td>${(d.v[k]||[]).map((x,i)=>esc(d.sizes[i])+': '+(x>0?'+':'')+x).join(' · ')}${r&&!moved?' (không đổi)':''}</td></tr>`}).join('');
+  const src=onePerName(pick),pcs=nrPieces().map(p=>{const N=bare(p.name),name=p.name,sz=z=>{const b=Engine.bbox(z.poly);return[b.w,b.h]},a=p.sizes.map(sz),moved=a.some(x=>Math.abs(x[0]-a[0][0])>.05||Math.abs(x[1]-a[0][1])>.05);
+    const note=!moved?'<span class="warn">Chưa nhảy, kiểm tra tay</span>':/CHUN CO|CO NGAN|TAY(?!.*CHUN)/.test(N)&&!/CHUN TAY/.test(N)?'<span class="warn">Đã nhảy, cần soát lại</span>':'Đã nhảy';
+    return`<tr><td>${esc(name)}</td><td>${note}</td></tr>`}).join('');
+  const rest=(S?.rows||[]).filter(r=>!used.has(r)&&new Set(r.v.filter(Boolean)).size>1);
+  return`<div class="card"><h3>Đối chiếu tự động</h3><div class="scroll"><table><tr><th>Thông số dùng để nhảy</th><th>Dòng lấy từ bảng khách</th><th>Chênh so với cỡ ${esc(d.sample)}</th></tr>${rows}</table></div>
+  <div class="scroll"><table><tr><th>Chi tiết</th><th>Kết quả</th></tr>${pcs}</table></div>
+  ${rest.length?`<p class="muted">Dòng có nhảy trong bảng khách nhưng app chưa dùng: ${rest.map(r=>esc(r.vi||r.en)).join('; ')}.</p>`:''}</div>`}
+const paneNR1=paneNR;
+paneNR=function(P){
+  if(dxfList().length){if(!dxfList().includes(pick))pick=dxfList()[0];const L=onePerName(pick),one=new Set(L.flatMap(x=>x.list.map(q=>q.size))).size<2,S=spec();
+    if(one&&S&&!agGet()&&!cur.autoOff?.[pick]){const base=cur.files.find(f=>(f.rel||f.name)===pick)?.sample||L[0]?.p.size;
+      if(S.sizes.includes(base)){try{(cur.auto||={})[pick]=agDraft();nrPieces();save();toast('Đã tự động nhảy rập theo bảng thông số, cỡ gốc '+base+'.')}catch(e){delete cur.auto[pick];toast('Không tự nhảy được: '+e.message,true)}}}}
+  paneNR1(P);const c=P.querySelector('#agc');if(!c)return;
+  if(!agGet())c.insertAdjacentHTML('afterbegin','<p class="note">'+(spec()?'Kiểm tra "Cỡ gốc" bên dưới rồi bấm nút nhảy rập.':'Bấm "Thêm thông số" để app tự nhảy.')+'</p>');
+  else c.insertAdjacentHTML('beforebegin',agReport())};
+document.addEventListener('click',e=>{if(!cur)return;if(e.target.id==='agoff')(cur.autoOff||={})[pick]=true;if(e.target.id==='agrun'&&cur.autoOff)delete cur.autoOff[pick]},true);
+</script>
 </body></html>
